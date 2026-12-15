@@ -6,7 +6,7 @@ import path from 'node:path'
 import { after, before, beforeEach, describe, it } from 'node:test'
 
 import { createApi, DELETE_ROUTE, INTENT_HEADER, PLAN_ROUTE } from '../api.js'
-import { createSessionStore, uuidOf } from '../delete-core.js'
+import { createSessionStore } from '../delete-core.js'
 
 const U = (n) => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`
 const top = (n) => `session-${U(n)}`
@@ -31,7 +31,8 @@ async function seed(id, children = [], key = '--A--') {
   const folder = path.join(home, 'sessions', key, id)
   await mkdir(folder, { recursive: true })
   await writeFile(path.join(folder, 'session.v4.jsonl.zstd'), 'log')
-  const file = path.join(home, 'storages', 'session_projcache', 'sessions', `session-${uuidOf(id)}.json`)
+  // Real layout: the cache is named by the exact id - `session-<uuid>.json`, but a child's is `<uuid>.json`.
+  const file = path.join(home, 'storages', 'session_projcache', 'sessions', `${id}.json`)
   await mkdir(path.dirname(file), { recursive: true })
   await writeFile(file, JSON.stringify({
     record: { rows: { title: { val: `t-${id.slice(-12)}` }, subagentCatalog: { val: { head: { values: children.map((childId) => ({ childId })) } } } } },

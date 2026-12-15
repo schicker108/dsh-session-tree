@@ -9,7 +9,7 @@ What the delete logic relies on. Verified read-only against DSH `0.2.2-rc.5` on 
 |---|---|---|
 | Workspace registry | `$DSH_HOME/storages/workspace.json` | per workspace: `path`, `title`, `sessionIds` (top-level sessions only); global: `workspaceIds` (order), `archivedSessionIds`, `pinnedSessionIds` |
 | Session log | `$DSH_HOME/sessions/<workspace-key>/<folder>/session.v4.jsonl.zstd` | the event log, one folder per session |
-| Session cache | `$DSH_HOME/storages/session_projcache/sessions/session-<uuid>.json` | derived summary: `identity.cwd`, `rows.title`, `rows.subagentCatalog` |
+| Session cache | `$DSH_HOME/storages/session_projcache/sessions/<session id>.json` | derived summary: `identity.cwd`, `rows.title`, `rows.subagentCatalog` |
 | Workspace project directory | the workspace's `path` | **owned by the user, not by the session — never touched** |
 
 `<workspace-key>` is the workspace path with `:` removed and `\` replaced by `-`, wrapped in `--`
@@ -19,8 +19,13 @@ scanning every folder under `sessions/`. That is why workspaces added later need
 ## Two kinds of session
 
 - **Top-level**: folder `session-<uuid>`, listed in a workspace's `sessionIds`.
-- **Sub-session** (sub-agent): folder is the bare `<uuid>`, *not* listed in any workspace. Its cache file is
-  `session-<uuid>.json` too.
+- **Sub-session** (sub-agent): folder is the bare `<uuid>`, *not* listed in any workspace.
+
+**The cache file is named by the exact id**, so `session-<uuid>.json` for a top-level session but plain
+`<uuid>.json` for a sub-session (53 of 53 on the machine this was measured on). An earlier version of the plugin
+assumed `session-<uuid>.json` for both; the first live delete of a parent with a child left the child's cache behind,
+which is how this was found. `test/delete-core.test.js` now builds its fixtures with the real naming and has a
+decoy-file test for it.
 
 ## The parent → child link
 

@@ -7,11 +7,12 @@
  * later need no change here.
  *
  *   <home>/sessions/<workspace-key>/<session-folder>/session.v4.jsonl.zstd   the log
- *   <home>/storages/session_projcache/sessions/session-<uuid>.json            derived cache
+ *   <home>/storages/session_projcache/sessions/<session id>.json               derived cache
  *
- * Top-level sessions use the folder name `session-<uuid>`; sub-agent (child) sessions use
- * the bare `<uuid>`. A parent lists its children in its cache file at
- * `rows.subagentCatalog.val.head.values[].childId`.
+ * Top-level sessions use the id `session-<uuid>`; sub-agent (child) sessions use the bare
+ * `<uuid>`. The id is both the folder name and the cache file name (`<id>.json`), so a child's
+ * cache is `<uuid>.json` - NOT `session-<uuid>.json`. A parent lists its children in its cache
+ * file at `rows.subagentCatalog.val.head.values[].childId`.
  *
  * What this module never touches: the workspace's own project directory.
  */
@@ -27,8 +28,6 @@ const MAX_SESSIONS = 500
 
 /** True only for `session-<uuid>` or a bare `<uuid>` — nothing that could carry a path. */
 export const isSessionId = (value) => typeof value === 'string' && ID_PATTERN.test(value)
-
-export const uuidOf = (id) => id.replace(/^session-/i, '')
 
 /** Throw unless `target` is strictly inside `root` (never `root` itself, never above it). */
 function assertInside(root, target) {
@@ -47,7 +46,8 @@ export function createSessionStore({ home }) {
   const sessionsRoot = path.join(home, 'sessions')
   const cacheRoot = path.join(home, 'storages', 'session_projcache', 'sessions')
 
-  const cacheFileOf = (id) => path.join(cacheRoot, `session-${uuidOf(id)}.json`)
+  /** A session's cache file is named by its exact id: `session-<uuid>.json` (top level) or `<uuid>.json` (child). */
+  const cacheFileOf = (id) => path.join(cacheRoot, `${id}.json`)
 
   async function workspaceKeys() {
     try {

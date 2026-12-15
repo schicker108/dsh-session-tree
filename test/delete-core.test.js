@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, before, describe, it } from 'node:test'
 
-import { createSessionStore, isSessionId, uuidOf } from '../delete-core.js'
+import { createSessionStore, isSessionId } from '../delete-core.js'
 
 const U = (n) => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`
 const top = (n) => `session-${U(n)}`
@@ -28,7 +28,8 @@ async function seed({ key, id, children = [], title = null, cache = true }) {
   await mkdir(folder, { recursive: true })
   await writeFile(path.join(folder, 'session.v4.jsonl.zstd'), 'log')
   if (!cache) return
-  const file = path.join(home, 'storages', 'session_projcache', 'sessions', `session-${uuidOf(id)}.json`)
+  // Real layout: the cache is named by the exact id - `session-<uuid>.json`, but a child's is `<uuid>.json`.
+  const file = path.join(home, 'storages', 'session_projcache', 'sessions', `${id}.json`)
   await mkdir(path.dirname(file), { recursive: true })
   await writeFile(file, JSON.stringify({
     version: 7,
@@ -77,6 +78,26 @@ describe('plan', () => {
     assert.deepEqual(planned.warnings, [])
   })
 
+  it('reads a child from its bare-named cache (<uuid>.json), never from a look-alike session-<uuid>.json', async () => {
+    // Real layout, measured on a live DSH: a child's cache is named by its bare id.
+    await seed({ key: '--A--', id: top(200), children: [U(201)] })
+    await seed({ key: '--A--', id: U(201), children: [U(202)], title: 'child title' })
+    await seed({ key: '--A--', id: U(202) })
+    await seed({ key: '--A--', id: U(299) })
+    const decoy = path.join(home, 'storages', 'session_projcache', 'sessions', `session-${U(201)}.json`)
+    await writeFile(decoy, JSON.stringify({ record: { rows: { subagentCatalog: { val: { head: { values: [{ childId: U(299) }] } } } } } }))
+    const planned = await store.plan(top(200))
+    assert.deepEqual(planned.sessions.map((s) => s.id), [top(200), U(201), U(202)], 'grandchild found through the bare cache; decoy ignored')
+    assert.equal(planned.sessions[1].title, 'child title')
+    assert.equal(planned.sessions[1].hasCache, true)
+    const result = await store.remove(planned)
+    assert.deepEqual(result.failed, [])
+    assert.equal(await exists(path.join(store.cacheRoot, `${U(201)}.json`)), false, "the child's own cache must be removed")
+    assert.equal(await exists(path.join(store.cacheRoot, `${U(202)}.json`)), false)
+    assert.equal(await exists(decoy), true, 'a file that is not any planned session cache is left alone')
+    assert.notEqual(await store.folderOf(U(299)), null, 'the decoy catalog entry must not have been followed')
+  })
+
   it('survives a cyclic catalog', async () => {
     await seed({ key: '--A--', id: U(21), children: [U(22)] })
     await seed({ key: '--A--', id: U(22), children: [U(21)] })
@@ -109,7 +130,7 @@ describe('remove', () => {
     assert.deepEqual(result.removed.sort(), [top(41), U(42), U(43)].sort())
     for (const id of [top(41), U(42), U(43)]) {
       assert.equal(await store.folderOf(id), null, id)
-      assert.equal(await exists(path.join(store.cacheRoot, `session-${uuidOf(id)}.json`)), false, id)
+      assert.equal(await exists(path.join(store.cacheRoot, `${id}.json`)), false, id)
     }
     assert.notEqual(await store.folderOf(top(44)), null, 'sibling session must survive')
     assert.equal(await exists(path.join(projectDir, 'manifest.json')), true, 'project files must survive')

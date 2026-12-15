@@ -96,9 +96,11 @@ Revert: remove `@local/session-tree` in the plugin manager. The panel and menu e
 - A DSH build with the workspace sidebar slots (`sidebar.panellist`, `main`,
   `sidebar.workspaces.session.menu.item`, `shell.overlay`). Developed against `0.2.2-rc.5`.
 - The host half finds the DSH home from `$DSH_HOME` (fallback `~/.dsh`).
-- Empty "blank" sessions that were never written to have nothing on disk; the tree hides them and there is nothing to delete.
-- Opening a workspace (which this plugin does when you delete the session you are looking at) may create an
-  empty blank session in that workspace. That is the app's normal behaviour and the blank is reused later.
+- Empty "blank" sessions (what *New Session* shows before you write anything) do have a folder on disk. The tree
+  hides them; the normal sidebar hides them too unless selected.
+- Opening a workspace (which this plugin does when you delete the session you are looking at) makes the app create an
+  empty blank session in that workspace if it has none. That is the app's normal behaviour, not something the plugin
+  adds, and the blank is reused by the next *New Session*.
 - The tree page is not a replacement for the shipped list: search, add-workspace and rename stay where they are.
 - English, German and Chinese strings.
 
@@ -109,12 +111,13 @@ where noted.
 
 | Check | Result |
 |---|---|
-| Unit tests (`npm test`) — file logic, HTTP rules, tree building | 32 / 32 pass |
+| Unit tests (`npm test`) — file logic, HTTP rules, tree building | 33 / 33 pass |
 | Routes: wrong method / missing intent header / wrong content type / bad id | 405 / 403 / 415 / 400, nothing deleted |
 | Tree shows all workspaces, counts match the registry, archived groups, running dot | yes |
 | Right-click menu in the tree and in the shipped list; entry geometry matches its neighbours (34 px, same label offset) | yes |
 | Cancel in the dialog | nothing removed (checked on disk) |
 | **Real delete** of two throw-away sessions, in two different workspaces | folder, cache and index entry gone; other sessions and project folders untouched; the shipped list drops the row with no reload; nothing re-appears |
+| **Real delete of a parent with a sub-session**, run twice: once while both were still running (dialog offered **Stop and delete**), once after both had finished | "Deleted 2 session(s)"; both folders, both caches (the child's cache is named `<uuid>.json`, not `session-<uuid>.json`), index entry and archive/pin entries gone; before/after file lists match exactly except for the app's own blank session |
 | Deleting the session open in the main view | view leaves it |
 | Click to open a session and a sub-session from the tree | opens |
 | Dark theme; 390 px wide (no horizontal overflow, long titles truncate) | ok |
@@ -122,9 +125,9 @@ where noted.
 
 **Not verified live:**
 
-- Deleting a session that *has* sub-sessions. The throw-away sessions had none. This is covered by unit tests
-  (parent + children + grandchild, partial failure, retry) and by live *plans* for real parents with 3 and 5 sub-sessions.
-- The *Stop and delete* path on a genuinely running session (unit-tested with fakes only).
+- Grandchildren (a sub-session that has sub-sessions of its own) on a live system: none exist on this machine. They
+  are covered by unit tests, and the plan code is the same recursion that handled the child level live.
+- The case where *Stop and delete* cannot stop the work (unit-tested with fakes only).
 - The keyboard shortcuts, and that expanded / collapsed state survives a reload.
 - The German and Chinese strings (they load, but were not looked at on screen).
 - Safari, touch devices.
