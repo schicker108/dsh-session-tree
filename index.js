@@ -1,0 +1,52 @@
+/**
+ * Host half of @local/session-tree.
+ *
+ * Registers two routes on the DSH web server (see api.js for what they do and which rules
+ * they enforce):  GET /session-tree/plan  and  POST /session-tree/delete.
+ *
+ * The tree itself is drawn entirely in the browser from the session and workspace lists the
+ * GUI already has, so this half only exists because permanently deleting a session needs
+ * file-system and registry access that a browser cannot have.
+ */
+import os from 'node:os'
+import path from 'node:path'
+
+import { createApi, DELETE_ROUTE, PLAN_ROUTE } from './api.js'
+import { createSessionStore } from './delete-core.js'
+
+/** `ctx.get` refuses services a fiber did not inject; a missing optional service is not an error. */
+function optionalService(ctx, name) {
+  try {
+    return typeof ctx?.get === 'function' ? ctx.get(name) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+export function apply(ctx) {
+  const home = process.env.DSH_HOME || path.join(os.homedir(), '.dsh')
+  const store = createSessionStore({ home })
+
+  ctx.inject(['webServer', 'workspaceRegistry'], (scope) => {
+    const webServer = scope.webServer
+    if (!webServer || typeof webServer.register !== 'function') return
+
+    const api = createApi({
+      store,
+      getRegistry: () => scope.workspaceRegistry,
+      // The same question the shipped Archive action asks before it hides a session.
+      activityOf: (sessionId) => scope.waterfall('workspace/session-activity', { sessionId }, () => Promise.resolve([])),
+      getConnection: () => optionalService(scope, 'connection'),
+      logger: scope.logger,
+    })
+
+    scope.effect(
+      () => webServer.register({ kind: 'exact', path: PLAN_ROUTE, handler: api.planHandler }),
+      'session-tree: plan route',
+    )
+    scope.effect(
+      () => webServer.register({ kind: 'exact', path: DELETE_ROUTE, handler: api.deleteHandler }),
+      'session-tree: delete route',
+    )
+  })
+}

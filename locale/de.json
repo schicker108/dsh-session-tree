@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Sitzungsbaum",
+    "description": "Fügt der Seitenleiste ein Panel „Sitzungsbaum“ hinzu: jeder Workspace mit seinen Sitzungen und jede Sitzung mit ihren Untersitzungen als ein auf- und zuklappbarer, filterbarer Baum (über das neue Baum-Symbol in der Panelliste der Seitenleiste öffnen). Später hinzugefügte Workspaces erscheinen von selbst. Außerdem gibt es „Endgültig löschen…“ im Sitzungsmenü (Rechtsklick auf eine Sitzung oder die …-Schaltfläche) und im Baum. Löschen ist nicht umkehrbar: Die Sitzung und alle ihre Untersitzungen werden nach deiner Bestätigung entfernt, laufende Arbeit wird auf Wunsch zuerst gestoppt. Dateien, die die Sitzungen in deinem Workspace erstellt haben, bleiben immer unberührt. Das Plugin liest die Sitzungs- und Workspace-Listen, die die App bereits hat, und ergänzt zwei lokale Routen (/session-tree/plan und /session-tree/delete), die nur Anfragen vom selben Ursprung annehmen. Wird das Plugin ausgeschaltet, verschwinden Panel und Menüeintrag; dabei wird nichts verändert oder gelöscht."
+  }
+}

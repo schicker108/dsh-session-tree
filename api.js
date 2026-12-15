@@ -1,0 +1,260 @@
+/**
+ * HTTP + registry half of @local/session-tree. Every host dependency is injected, so the
+ * safety rules (who may call, what is refused, in which order things happen) are unit-testable.
+ *
+ *   GET  /session-tree/plan?sessionId=…   what a delete would remove (read-only)
+ *   POST /session-tree/delete             { sessionId, stopActivity? } — irreversible
+ *
+ * Delete order: refuse while anything runs (unless the caller asked to stop it) →
+ * remove folders + caches, leaves first → update the workspace registry through its own
+ * methods (never by editing workspace.json) → refresh the registry's header index.
+ */
+import { isSessionId } from './delete-core.js'
+
+export const PLAN_ROUTE = '/session-tree/plan'
+export const DELETE_ROUTE = '/session-tree/delete'
+/** A non-simple request header: browsers will not send it cross-origin without a preflight we never answer. */
+export const INTENT_HEADER = 'x-session-tree-intent'
+export const INTENT_VALUE = 'delete'
+const MAX_BODY_BYTES = 4096
+const SETTLE_POLLS = 12
+const SETTLE_DELAY_MS = 250
+
+const header = (req, name) => {
+  const value = req?.headers?.[name]
+  return Array.isArray(value) ? value[0] : value
+}
+
+const isLoopback = (address) => {
+  const value = String(address || '').toLowerCase().replace(/^\[|\]$/g, '')
+  return value === '' || value === 'localhost' || value === '::1' || value.startsWith('127.') || value.startsWith('::ffff:127.')
+}
+
+export function writeJson(res, code, body) {
+  try {
+    res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
+    res.end(JSON.stringify(body))
+  } catch {
+    /* socket already closed */
+  }
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0
+    const chunks = []
+    req.on('data', (chunk) => {
+      size += chunk.length
+      if (size > MAX_BODY_BYTES) {
+        reject(new Error('request body too large'))
+        req.destroy?.()
+        return
+      }
+      chunks.push(chunk)
+    })
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
+    req.on('error', reject)
+  })
+}
+
+/**
+ * @param {object} deps
+ * @param {ReturnType<typeof import('./delete-core.js').createSessionStore>} deps.store
+ * @param {() => any} deps.getRegistry                 the workspaceRegistry service, or undefined
+ * @param {(sessionId: string) => Promise<any[]>} deps.activityOf   running work for a session ([] = idle)
+ * @param {() => any} [deps.getConnection]             the `connection` service (request trust)
+ * @param {{ info?: Function, warn?: Function }} [deps.logger]
+ * @param {(ms: number) => Promise<void>} [deps.sleep]
+ */
+export function createApi({ store, getRegistry, activityOf, getConnection = () => undefined, logger = {}, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+  const warn = (...args) => logger.warn?.(...args)
+  const info = (...args) => logger.info?.(...args)
+
+  /** Same gate the other plugins use, plus loopback / cross-site fallbacks. */
+  const rejection = (req) => {
+    const connection = getConnection()
+    if (connection && typeof connection.requestRejection === 'function') {
+      try {
+        const status = connection.requestRejection(req)
+        return status === undefined ? null : { status, error: status === 401 ? 'Authentication required' : 'Forbidden' }
+      } catch {
+        return { status: 403, error: 'Forbidden' }
+      }
+    }
+    if (header(req, 'sec-fetch-site') === 'cross-site') return { status: 403, error: 'Forbidden' }
+    if (!isLoopback(req?.socket?.remoteAddress)) return { status: 403, error: 'Forbidden' }
+    return null
+  }
+
+  /** Extra rules for the destructive call. */
+  const mutationRejection = (req) => {
+    if (header(req, INTENT_HEADER) !== INTENT_VALUE) return { status: 403, error: 'Missing intent header' }
+    if (!/^application\/json\b/i.test(String(header(req, 'content-type') || ''))) return { status: 415, error: 'JSON body required' }
+    const origin = header(req, 'origin')
+    if (origin !== undefined) {
+      let host = null
+      try {
+        host = new URL(origin).host
+      } catch {
+        /* malformed origin falls through to refusal */
+      }
+      if (host === null || host !== header(req, 'host')) return { status: 403, error: 'Cross-origin request refused' }
+    }
+    return null
+  }
+
+  const kindsOf = (activity) => [...new Set((activity || []).map((item) => String(item?.kind ?? 'work')))]
+
+  /** Activity per session; any failure to find out counts as "active" (fail closed). */
+  async function activityMap(planned) {
+    const map = new Map()
+    for (const entry of planned.sessions) {
+      try {
+        const activity = await activityOf(entry.id)
+        map.set(entry.id, kindsOf(activity))
+      } catch (error) {
+        warn('session-tree: activity check failed for %s: %s', entry.id, error)
+        map.set(entry.id, ['unknown'])
+      }
+    }
+    return map
+  }
+
+  const describe = (planned, activity) => ({
+    rootId: planned.rootId,
+    warnings: planned.warnings,
+    sessions: planned.sessions.map((entry) => ({ ...entry, active: activity.get(entry.id) ?? [] })),
+  })
+
+  async function planHandler(req, res) {
+    if (String(req?.method || 'GET').toUpperCase() !== 'GET') return writeJson(res, 405, { ok: false, error: 'GET only' })
+    const denied = rejection(req)
+    if (denied) return writeJson(res, denied.status, { ok: false, error: denied.error })
+    let sessionId
+    try {
+      sessionId = new URL(String(req.url || ''), 'http://local').searchParams.get('sessionId')
+    } catch {
+      sessionId = null
+    }
+    if (!isSessionId(sessionId)) return writeJson(res, 400, { ok: false, error: 'invalid sessionId' })
+    try {
+      const planned = await store.plan(sessionId)
+      return writeJson(res, 200, { ok: true, plan: describe(planned, await activityMap(planned)) })
+    } catch (error) {
+      return writeJson(res, 500, { ok: false, error: String(error?.message || error) })
+    }
+  }
+
+  /** Update the workspace registry for ids whose files are gone. Best effort per id, never throws. */
+  async function cleanRegistry(removedIds) {
+    const registry = getRegistry()
+    const detached = []
+    if (!registry) return { detached, error: 'workspace registry unavailable' }
+    for (const id of removedIds) {
+      try {
+        for (const entity of registry.list?.() ?? []) {
+          if (typeof entity.detachSession === 'function') await entity.detachSession(id)
+        }
+        await registry.unpinSession?.(id)
+        await registry.unarchiveSession?.(id)
+        detached.push(id)
+      } catch (error) {
+        warn('session-tree: registry cleanup for %s failed: %s', id, error)
+      }
+    }
+    try {
+      if (typeof registry.replaceHeaderIndex === 'function' && typeof registry.listStoredHeaders === 'function') {
+        await registry.replaceHeaderIndex(await registry.listStoredHeaders())
+      }
+    } catch (error) {
+      warn('session-tree: header index refresh failed: %s', error)
+    }
+    return { detached }
+  }
+
+  /** Stop running work for a subtree and wait until it is really idle. */
+  async function stopAndSettle(planned, active) {
+    const registry = getRegistry()
+    if (!registry) return false
+    try {
+      // Archiving first writes the durable gate every wake-up reads, so stopped work cannot restart.
+      // Only top-level sessions (`session-<uuid>`) are registry members; child sessions are not.
+      const isTopLevel = planned.rootId.startsWith('session-')
+      if (isTopLevel) await registry.archiveSession?.(planned.rootId, { stopActivity: true })
+      for (const id of active) {
+        if (id !== planned.rootId) await registry.stopSessionActivity?.(id)
+      }
+    } catch (error) {
+      warn('session-tree: stopping %s failed: %s', planned.rootId, error)
+    }
+    for (let attempt = 0; attempt < SETTLE_POLLS; attempt += 1) {
+      const now = await activityMap(planned)
+      if ([...now.values()].every((kinds) => kinds.length === 0)) return true
+      await sleep(SETTLE_DELAY_MS)
+    }
+    return false
+  }
+
+  let queue = Promise.resolve()
+  /** One delete at a time: two overlapping subtree deletes must not race each other. */
+  const serialized = (task) => {
+    const run = queue.then(task, task)
+    queue = run.catch(() => undefined)
+    return run
+  }
+
+  async function deleteHandler(req, res) {
+    if (String(req?.method || '').toUpperCase() !== 'POST') return writeJson(res, 405, { ok: false, error: 'POST only' })
+    const denied = rejection(req) || mutationRejection(req)
+    if (denied) return writeJson(res, denied.status, { ok: false, error: denied.error })
+
+    let body
+    try {
+      body = JSON.parse(await readBody(req))
+    } catch (error) {
+      return writeJson(res, 400, { ok: false, error: `invalid request: ${String(error?.message || error)}` })
+    }
+    const sessionId = body?.sessionId
+    if (!isSessionId(sessionId)) return writeJson(res, 400, { ok: false, error: 'invalid sessionId' })
+    const stopActivity = body?.stopActivity === true
+
+    return serialized(async () => {
+      try {
+        const planned = await store.plan(sessionId)
+        const root = planned.sessions[0]
+        if (!root.hasFolder && !root.hasCache) return writeJson(res, 404, { ok: false, error: 'unknown session' })
+
+        let activity = await activityMap(planned)
+        let active = [...activity].filter(([, kinds]) => kinds.length > 0)
+        if (active.length > 0) {
+          if (!stopActivity) {
+            return writeJson(res, 409, { ok: false, error: 'active', active: active.map(([id, kinds]) => ({ id, kinds })) })
+          }
+          const settled = await stopAndSettle(planned, active.map(([id]) => id))
+          if (!settled) {
+            // Undo the archive we wrote so a failed attempt leaves the session as it was.
+            try {
+              await getRegistry()?.unarchiveSession?.(planned.rootId)
+            } catch (error) {
+              warn('session-tree: could not restore %s after a failed stop: %s', planned.rootId, error)
+            }
+            activity = await activityMap(planned)
+            active = [...activity].filter(([, kinds]) => kinds.length > 0)
+            return writeJson(res, 409, { ok: false, error: 'still-active', active: active.map(([id, kinds]) => ({ id, kinds })) })
+          }
+        }
+
+        const result = await store.remove(planned)
+        const registry = await cleanRegistry(result.removed)
+        info('session-tree: deleted %d session(s) under %s; %d failed', result.removed.length, sessionId, result.failed.length)
+        const ok = result.failed.length === 0
+        return writeJson(res, ok ? 200 : 500, { ok, ...result, registry, warnings: planned.warnings })
+      } catch (error) {
+        warn('session-tree: delete of %s failed: %s', sessionId, error)
+        return writeJson(res, 500, { ok: false, error: String(error?.message || error) })
+      }
+    })
+  }
+
+  return { planHandler, deleteHandler }
+}

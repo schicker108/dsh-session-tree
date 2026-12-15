@@ -1,0 +1,8 @@
+node_modules/
+*.log
+.DS_Store
+Thumbs.db
+
+# local working notes (contain machine-specific paths); the public notes are docs/HOST-NOTES.md
+STATE.md
+FINDINGS.md

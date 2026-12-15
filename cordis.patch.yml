@@ -1,0 +1,4 @@
+# Workspace-grouped sidebar with nested subsessions and right-click permanent delete.
+- insert:
+    - id: session-tree
+      name: '@local/session-tree'

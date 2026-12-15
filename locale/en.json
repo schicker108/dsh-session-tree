@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Session Tree",
+    "description": "Adds a Session tree panel to the sidebar: every workspace with its sessions, and every session with its sub-sessions, as one collapsible, filterable tree (open it from the new tree icon in the sidebar's panel list). Workspaces you add later appear on their own. It also adds Delete permanently… to the session menu (right-click a session, or use the … button) and to the tree. Deleting is irreversible: the session and all of its sub-sessions are removed after you confirm, and running work is stopped first if you agree. Files the sessions created in your workspace are never touched. The plugin reads the session and workspace lists the app already has and adds two local routes (/session-tree/plan and /session-tree/delete) that only accept same-origin requests. Turning the plugin off removes the panel and the menu entry; nothing is changed or deleted by turning it off.",
+    "detail": "docs/DETAIL.md"
+  }
+}

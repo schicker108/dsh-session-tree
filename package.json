@@ -1,0 +1,36 @@
+{
+  "name": "@local/session-tree",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Groups the sidebar by workspace with nested subsessions, and adds a right-click permanent delete for sessions.",
+  "keywords": ["dsh", "dsh-plugin", "sessions", "workspaces", "sidebar", "deepseek-harness"],
+  "license": "MIT",
+  "author": "schicker108",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/schicker108/dsh-session-tree.git"
+  },
+  "homepage": "https://github.com/schicker108/dsh-session-tree#readme",
+  "bugs": {
+    "url": "https://github.com/schicker108/dsh-session-tree/issues"
+  },
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": ["index.js", "api.js", "delete-core.js", "client.js", "cordis.patch.yml", "locale/*.json", "icon.svg", "docs", "README.md", "LICENSE"],
+  "scripts": {
+    "test": "node test/delete-core.test.js && node test/api.test.js && node test/tree-model.test.js"
+  },
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": ["@deepseek-ai/dsh-client-ui-slots"]
+    }
+  }
+}
