@@ -15,7 +15,6 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const ReactDOM = require('react-dom')
-    const P = require('@deepseek-ai/dsh-client-ui-primitives')
     const h = React.createElement
     const { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } = React
 
@@ -62,6 +61,7 @@ window.__ModuleLoader__.load({
       'dialog.done': 'Deleted {count} session(s).',
       'dialog.doneHidden': 'DSH keeps {count} of them in memory until it restarts. Their files are gone and they are hidden from your lists.',
       'dialog.ok': 'Done',
+      'state.openClassic': 'Add one in the Classic list',
       'side.title': 'Workspaces',
       'side.filter': 'Filter sessions',
       'side.classic': 'Classic list (rename, add workspace, …)',
@@ -122,6 +122,7 @@ window.__ModuleLoader__.load({
       'dialog.done': '{count} Sitzung(en) gelöscht.',
       'dialog.doneHidden': 'DSH hält {count} davon bis zum Neustart noch im Speicher. Die Dateien sind weg, in deinen Listen sind sie ausgeblendet.',
       'dialog.ok': 'Fertig',
+      'state.openClassic': 'In der klassischen Liste hinzufügen',
       'side.title': 'Workspaces',
       'side.filter': 'Sitzungen filtern',
       'side.classic': 'Klassische Liste (umbenennen, Workspace hinzufügen, …)',
@@ -182,6 +183,7 @@ window.__ModuleLoader__.load({
       'dialog.done': '已删除 {count} 个会话。',
       'dialog.doneHidden': 'DSH 在重启前仍会在内存中保留其中 {count} 个。它们的文件已删除，并已从列表中隐藏。',
       'dialog.ok': '完成',
+      'state.openClassic': '在经典列表中添加',
       'side.title': '工作区',
       'side.filter': '筛选会话',
       'side.classic': '经典列表（重命名、添加工作区等）',
@@ -235,7 +237,9 @@ window.__ModuleLoader__.load({
 .st-row[data-archived="true"] .st-rowname{color:var(--dsw-alias-label-tertiary)}
 .st-row[data-sub="true"] .st-rowname{color:var(--dsw-alias-label-secondary)}
 .st-dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-label-dimmed,#8b949e);opacity:.45}
-.st-dot[data-running="true"]{background:var(--dsw-alias-state-success-primary,#3fb950);opacity:1}
+.st-spin{flex:none;box-sizing:border-box;width:11px;height:11px;margin:0 -2px;border:1.6px solid var(--dsw-alias-border-l1,rgba(128,128,128,.35));border-top-color:var(--dsw-alias-state-business-primary,#4c8dff);border-radius:50%;animation:st-spin .9s linear infinite}
+@keyframes st-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.st-spin{animation:none;border-top-color:var(--dsw-alias-state-success-primary,#3fb950)}}
 .st-badge{flex:none;padding:0 6px;border-radius:999px;font-size:11px;line-height:17px;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-module-platform)}
 .st-pin{flex:none;font-size:11px;color:var(--dsw-alias-label-tertiary)}
 .st-iconbtn{flex:none;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:none;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer;opacity:0}
@@ -247,6 +251,13 @@ window.__ModuleLoader__.load({
 .st-menuitem:hover,.st-menuitem:focus-visible{outline:none;background:var(--dsw-alias-interactive-bg-hover)}
 .st-menuitem[data-danger="true"]{color:var(--dsw-alias-state-error-primary)}
 .st-menuitem[data-danger="true"]:hover,.st-menuitem[data-danger="true"]:focus-visible{background:var(--dsw-alias-interactive-bg-hover-danger,var(--dsw-alias-interactive-bg-hover))}
+/* Self-contained modal (the host's primitives are not used). */
+.st-modal-backdrop{position:fixed;inset:0;z-index:2147482999;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.42)}
+.st-modal{box-sizing:border-box;display:flex;flex-direction:column;gap:14px;width:min(440px,100%);max-height:calc(100vh - 32px);overflow:auto;padding:18px 20px;border:.5px solid var(--dsw-alias-border-l1);border-radius:14px;background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-primary);box-shadow:0 12px 40px rgba(0,0,0,.35);outline:none}
+.st-modal-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.st-modal-title{margin:0;font-size:15px;line-height:22px;font-weight:600}
+.st-modal-body{min-width:0}
+.st-modal-foot{display:flex;justify-content:flex-end}
 /* The sidebar variant: the tree in place of the shipped Workspaces list. */
 .st-side{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;min-width:0;overflow-y:auto;padding:0 4px 8px;color:var(--dsw-alias-label-primary)}
 .st-sidehead{display:flex;align-items:center;gap:2px;padding:6px 6px 4px 8px;color:var(--dsw-alias-label-secondary);font-size:13px}
@@ -323,6 +334,8 @@ window.__ModuleLoader__.load({
           id,
           title,
           running: row.running === true,
+          // Working itself, or somewhere below it: lets a collapsed parent still show the spinner.
+          anyRunning: row.running === true || children.some((child) => child.anyRunning),
           updatedAt: Number(row.updatedAt) || 0,
           selected: Boolean(row.retainedBy && row.retainedBy.mainView > 0),
           archived: archivedSet.has(id),
@@ -513,6 +526,65 @@ window.__ModuleLoader__.load({
 
     const useController = () => useSyncExternalStore(controller.subscribe, controller.getState)
 
+    /**
+     * A small self-contained modal. The host's own UI primitives are deliberately not used: that package changes
+     * between DSH versions, and a missing export there would stop this whole plugin from loading.
+     * Backdrop click and Escape close it, Tab stays inside, focus returns to where it came from.
+     */
+    function ModalLite({ open, onClose, title, closeLabel, footer, children }) {
+      const ref = useRef(null)
+      useEffect(() => {
+        if (!open) return undefined
+        const node = ref.current
+        const opener = document.activeElement
+        const focusables = () => [...node.querySelectorAll('button, input, [href], [tabindex]:not([tabindex="-1"])')].filter((el) => !el.disabled)
+        const onKey = (event) => {
+          if (event.key === 'Escape') {
+            event.preventDefault()
+            event.stopPropagation()
+            onClose()
+          } else if (event.key === 'Tab') {
+            const items = focusables()
+            if (items.length === 0) return
+            const first = items[0]
+            const last = items[items.length - 1]
+            if (event.shiftKey && (document.activeElement === first || document.activeElement === node)) { event.preventDefault(); last.focus() }
+            else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
+          }
+        }
+        node.addEventListener('keydown', onKey)
+        node.focus() // the dialog itself, so a stray Enter cannot hit the destructive button
+        return () => {
+          node.removeEventListener('keydown', onKey)
+          if (opener && typeof opener.focus === 'function') opener.focus()
+        }
+      }, [open, onClose])
+      if (!open) return null
+      return ReactDOM.createPortal(
+        h(
+          'div',
+          { className: 'st-modal-backdrop', onMouseDown: (event) => { if (event.target === event.currentTarget) onClose() } },
+          h(
+            'div',
+            { ref, className: 'st-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, tabIndex: -1 },
+            h(
+              'div',
+              { className: 'st-modal-head' },
+              h('h2', { className: 'st-modal-title' }, title),
+              h(
+                'button',
+                { type: 'button', className: 'st-hbtn', 'aria-label': closeLabel, title: closeLabel, onClick: onClose },
+                h('svg', { ...iconProps, width: 14, height: 14 }, h('path', { d: 'M4 4l8 8M12 4l-8 8' })),
+              ),
+            ),
+            h('div', { className: 'st-modal-body' }, children),
+            footer ? h('div', { className: 'st-modal-foot' }, footer) : null,
+          ),
+        ),
+        document.body,
+      )
+    }
+
     function DeleteDialog() {
       const s = useController()
       if (!s.open) return null
@@ -570,7 +642,7 @@ window.__ModuleLoader__.load({
         )
 
       return h(
-        P.Modal,
+        ModalLite,
         { open: true, onClose: busy ? () => {} : controller.cancel, title: t('dialog.title'), closeLabel: t('dialog.close'), footer },
         h('div', { className: 'st-dlg' }, body),
       )
@@ -710,7 +782,10 @@ window.__ModuleLoader__.load({
               Chevron(open),
             )
             : h('span', { className: 'st-chev', 'aria-hidden': 'true' }),
-          h('span', { className: 'st-dot', 'data-running': node.running ? 'true' : 'false', title: node.running ? t('row.running') : undefined }),
+          // Spinner while the session (or, when collapsed, something inside it) is working; the plain dot once it is done.
+          node.running || (!open && node.anyRunning)
+            ? h('span', { className: 'st-spin', role: 'img', 'aria-label': t('row.running'), title: t('row.running') })
+            : h('span', { className: 'st-dot' }),
           h('span', { className: 'st-rowname', title: node.title }, node.title),
           node.pinned ? h('span', { className: 'st-pin', title: t('row.pinned') }, '★') : null,
           node.descendants > 0
@@ -964,8 +1039,16 @@ window.__ModuleLoader__.load({
       const loading = workspaces.phase !== 'ready' || sessions.phase !== 'ready'
       let content
       if (loading && tree.length === 0) content = h('div', { className: 'st-note', role: 'status' }, t('state.loading'))
-      else if (tree.length === 0) content = h('div', { className: 'st-note' }, filtering ? t('state.noMatches') : t('state.noWorkspaces'))
-      else {
+      else if (tree.length === 0 && filtering) content = h('div', { className: 'st-note' }, t('state.noMatches'))
+      else if (tree.length === 0) {
+        // A brand-new DSH: nothing to show, and "Add workspace" lives in the classic list.
+        content = h(
+          'div',
+          { className: 'st-note' },
+          h('div', null, t('state.noWorkspaces')),
+          h('button', { type: 'button', className: 'st-btn', style: { marginTop: 8 }, onClick: () => setSidebarMode('classic') }, t('state.openClassic')),
+        )
+      } else {
         content = tree.map((ws) => {
           const open = filtering || !uiState.closedWorkspaces.includes(ws.id)
           const archivedOpen = filtering || uiState.openArchived.includes(ws.id)
@@ -1068,7 +1151,7 @@ window.__ModuleLoader__.load({
         menu ? h(ContextMenu, { menu, onClose: closeMenu }) : null,
         stopArchive !== null
           ? h(
-            P.Modal,
+            ModalLite,
             {
               open: true,
               onClose: () => setStopArchive(null),

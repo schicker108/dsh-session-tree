@@ -183,5 +183,55 @@ export function createSessionStore({ home }) {
     return { removed, failed, skipped }
   }
 
-  return { plan, remove, folderOf, sessionsRoot, cacheRoot }
+  /**
+   * A read-only description of what is on disk, for the `doctor` command and for support: whether the folders this
+   * module relies on exist and whether sessions and caches line up the way it expects.
+   */
+  async function layout() {
+    const isDirectory = async (target) => {
+      try {
+        return (await stat(target)).isDirectory()
+      } catch (error) {
+        if (isMissing(error)) return false
+        throw error
+      }
+    }
+    const result = {
+      home,
+      sessionsRoot,
+      cacheRoot,
+      sessionsRootExists: await isDirectory(sessionsRoot),
+      cacheRootExists: await isDirectory(cacheRoot),
+      workspaceFolders: 0,
+      topLevelSessions: 0,
+      subSessions: 0,
+      cacheFiles: 0,
+      foldersWithoutCache: 0,
+      cachesWithoutFolder: 0,
+      unexpectedFolderNames: 0,
+    }
+    const folders = new Set()
+    for (const key of await workspaceKeys()) {
+      result.workspaceFolders += 1
+      for (const entry of await readdir(path.join(sessionsRoot, key), { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue
+        if (!isSessionId(entry.name)) result.unexpectedFolderNames += 1
+        else if (entry.name.startsWith('session-')) result.topLevelSessions += 1
+        else result.subSessions += 1
+        folders.add(entry.name)
+      }
+    }
+    const caches = new Set()
+    if (result.cacheRootExists) {
+      for (const entry of await readdir(cacheRoot, { withFileTypes: true })) {
+        if (entry.isFile() && entry.name.endsWith('.json')) caches.add(entry.name.slice(0, -'.json'.length))
+      }
+    }
+    result.cacheFiles = caches.size
+    for (const name of folders) if (!caches.has(name)) result.foldersWithoutCache += 1
+    for (const name of caches) if (!folders.has(name)) result.cachesWithoutFolder += 1
+    return result
+  }
+
+  return { plan, remove, layout, folderOf, sessionsRoot, cacheRoot }
 }

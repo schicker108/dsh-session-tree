@@ -29,8 +29,9 @@ full-width, with a button to put it back in the sidebar.
 
 - Workspace → sessions → sub-sessions, nested to any depth. The first 7 sessions of a workspace are shown, then
   *Show N more sessions*, like the shipped list.
-- A count badge on every session that has sub-sessions, the time since it was last updated, a green dot while it is
-  running, ★ for pinned, and a highlight on the session open in the main view.
+- A count badge on every session that has sub-sessions, the time since it was last updated, ★ for pinned, and a
+  highlight on the session open in the main view. A session that is working shows a small spinner (a collapsed parent
+  shows it while anything inside it is working); when the answer is done it turns back into the plain dot.
 - Right-click a session: **Open · Pin / Unpin · Archive / Unarchive · Copy session ID · Delete permanently…**
   (a sub-session only offers Open and Copy ID). Right-click a workspace: **New session here · Copy folder path**; the
   **+** on a workspace row does the same. Archiving a running session asks before it stops the work.

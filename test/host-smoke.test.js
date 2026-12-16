@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { after, before, describe, it } from 'node:test'
+
+import { apply } from '../index.js'
+
+let home
+const UUID = '11111111-2222-4333-8444-555555555555'
+
+/** A minimal stand-in for the Cordis context DSH hands to a host plugin. */
+function fakeHost({ withServer = true, registry = {} } = {}) {
+  const routes = []
+  const effects = []
+  const disposers = []
+  const scope = {
+    webServer: withServer ? { register: (route) => { routes.push(route); return () => {} } } : undefined,
+    workspaceRegistry: registry,
+    waterfall: async () => [],
+    logger: {},
+    get: () => undefined,
+    effect: (fn, label) => { effects.push(label); const dispose = fn(); if (typeof dispose === 'function') disposers.push(dispose); return dispose },
+  }
+  const ctx = {
+    injected: null,
+    inject(names, callback) {
+      this.injected = names
+      callback(scope)
+    },
+  }
+  return { ctx, routes, effects, dispose: () => disposers.forEach((dispose) => dispose()) }
+}
+
+function request(url, method = 'GET') {
+  const req = new EventEmitter()
+  req.method = method
+  req.url = url
+  req.headers = { host: '127.0.0.1:59760' }
+  req.socket = { remoteAddress: '127.0.0.1' }
+  return req
+}
+
+const response = () => ({
+  writeHead(code) { this.code = code },
+  end(text) { this.json = JSON.parse(text) },
+})
+
+before(async () => {
+  home = await mkdtemp(path.join(os.tmpdir(), 'session-tree-smoke-'))
+  process.env.DSH_HOME = home
+  const folder = path.join(home, 'sessions', '--proj--', `session-${UUID}`)
+  await mkdir(folder, { recursive: true })
+  await writeFile(path.join(folder, 'session.v4.jsonl.zstd'), 'log')
+})
+
+after(async () => {
+  delete process.env.DSH_HOME
+  await rm(home, { recursive: true, force: true })
+})
+
+describe('host entry as DSH loads it', () => {
+  it('asks for the two services it needs and registers both routes plus the startup sweep', () => {
+    const host = fakeHost()
+    apply(host.ctx)
+    assert.deepEqual(host.ctx.injected, ['webServer', 'workspaceRegistry'])
+    assert.deepEqual(host.routes.map((r) => [r.kind, r.path]), [['exact', '/session-tree/plan'], ['exact', '/session-tree/delete']])
+    assert.ok(host.routes.every((r) => typeof r.handler === 'function'))
+    assert.deepEqual(host.effects, ['session-tree: plan route', 'session-tree: delete route', 'session-tree: startup sweep'])
+    host.dispose() // clears the sweep timer, so the test process can exit
+  })
+
+  it('serves a plan from $DSH_HOME through the registered handler', async () => {
+    const host = fakeHost()
+    apply(host.ctx)
+    const plan = host.routes.find((r) => r.path === '/session-tree/plan')
+    const res = response()
+    await plan.handler(request(`/session-tree/plan?sessionId=session-${UUID}`), res)
+    assert.equal(res.code, 200)
+    assert.equal(res.json.plan.sessions[0].hasFolder, true)
+    host.dispose()
+  })
+
+  it('registers nothing, and does not throw, when the web server is unavailable', () => {
+    const host = fakeHost({ withServer: false })
+    assert.doesNotThrow(() => apply(host.ctx))
+    assert.deepEqual(host.routes, [])
+    host.dispose()
+  })
+
+  it('refuses the delete route for an unauthenticated-looking request without touching disk', async () => {
+    const host = fakeHost()
+    apply(host.ctx)
+    const del = host.routes.find((r) => r.path === '/session-tree/delete')
+    const res = response()
+    await del.handler(request('/session-tree/delete', 'POST'), res)
+    assert.equal(res.code, 403) // no intent header
+    host.dispose()
+  })
+})

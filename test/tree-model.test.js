@@ -79,6 +79,17 @@ describe('buildTree', () => {
     assert.deepEqual(ids, ['session-a', 'session-b'])
   })
 
+  it('flags a session as busy when it, or anything below it, is running', () => {
+    const data = world()
+    data.sessions.byId.grandkid.running = true
+    const root = buildTree(data)[0].top[0]
+    assert.equal(root.running, false)
+    assert.equal(root.anyRunning, true)
+    assert.equal(root.children.find((c) => c.id === 'kid-1').anyRunning, true)
+    assert.equal(root.children.find((c) => c.id === 'kid-2').anyRunning, false)
+    assert.equal(buildTree(world())[0].top[0].anyRunning, false, 'nothing running, nothing busy')
+  })
+
   it('survives a parent cycle', () => {
     const data = world()
     data.sessions.byId['kid-1'].parentId = 'grandkid'
