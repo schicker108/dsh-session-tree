@@ -1,24 +1,50 @@
 # Session Tree — workspaces, sessions and sub-sessions, with permanent delete
 
-A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) bundle that adds two things the
-sidebar is missing:
+A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) bundle that changes two things in the
+sidebar:
 
-1. **A tree.** Every workspace, with its sessions, and every session with its sub-sessions
-   (sub-agents), as one collapsible, filterable view.
+1. **The Workspaces list becomes a tree.** Every workspace, with its sessions, and every session with its
+   sub-sessions (sub-agents), collapsible and filterable — right where the flat list used to be.
 2. **A real delete.** *Delete permanently…* in the session right-click menu. The shipped menu
    can only *archive*.
 
-![Workspaces, sessions and sub-sessions as a tree](docs/shot-1-tree.png)
+<img src="docs/shot-0-sidebar.png" alt="The sidebar's Workspaces list as a tree" width="290">
 
 > The screenshots show the real UI with sample session titles and paths swapped in before capture.
 
 ## What you get
 
-### The tree
+### The sidebar tree
 
-A new **Session tree** entry in the sidebar's panel list (next to *Plugins* and *Automation tasks*).
+On install the sidebar's **Workspaces** section is replaced by the tree. The header has a filter button and a
+**Classic list** button: one click brings the original list back (for renaming a workspace, adding one, renaming or
+forking a session …), and the choice is remembered. A **Session tree** entry in the panel list shows the same tree
+full-width, with a button to put it back in the sidebar.
 
-- Workspace → sessions → sub-sessions, nested to any depth.
+> Why a replacement and not an addition? The shipped list cannot show rows *inside* rows — there is no extension
+> point for that — so nesting sub-sessions means taking over the section (`sidebar.workspaces`). The Classic switch is
+> the way out, and if the tree ever fails to render it shows the reason and offers that switch instead of a broken sidebar.
+> (The shipped *View options → Group by → Workspace Tree* is a different layout of the same sessions; checked on a live
+> install, it does not nest sub-sessions under their parent.)
+
+- Workspace → sessions → sub-sessions, nested to any depth. The first 7 sessions of a workspace are shown, then
+  *Show N more sessions*, like the shipped list.
+- A count badge on every session that has sub-sessions, the time since it was last updated, a green dot while it is
+  running, ★ for pinned, and a highlight on the session open in the main view.
+- Right-click a session: **Open · Pin / Unpin · Archive / Unarchive · Copy session ID · Delete permanently…**
+  (a sub-session only offers Open and Copy ID). Right-click a workspace: **New session here · Copy folder path**; the
+  **+** on a workspace row does the same. Archiving a running session asks before it stops the work.
+- Not in the tree (use *Classic list*): renaming or removing a workspace, adding a workspace, renaming or forking a session.
+- Collapsed to the narrow rail, the sidebar shows a single icon that expands it again.
+- Archived sessions sit in a collapsed **Archived (n)** group per workspace, so you can delete those too.
+- A filter box. A match keeps the session's whole branch; a match deep in a branch keeps just the path to it.
+- Click a session or sub-session to open it. Keyboard: `Enter` open, `Delete` delete, `←` / `→` collapse / expand,
+  `Menu` / `Shift+F10` context menu.
+- Expanded / collapsed state is remembered in the browser.
+- **Nothing is hard-coded.** The tree is built live from the workspace and session lists the app already has,
+  so a workspace you add tomorrow shows up on its own.
+
+![The same tree as a full-width page](docs/shot-1-tree.png)
 - A count badge on every session that has sub-sessions, a green dot while one is running, ★ for pinned.
 - Archived sessions sit in a collapsed **Archived (n)** group per workspace, so you can delete those too.
 - A filter box. A match keeps the session's whole branch; a match deep in a branch keeps just the path to it.
@@ -49,7 +75,12 @@ A confirmation dialog first asks the host what *would* be removed, and lists it:
 | **Running work** | refused by default. If something is running the dialog says so and the button becomes **Stop and delete**; work is stopped first, and if it cannot be stopped nothing is deleted. |
 | **Open in the main view** | the view moves off the deleted session, so you cannot keep typing into one that no longer exists |
 
-Turning the plugin off removes the panel and the menu entry. It never changes or deletes anything by itself.
+**One limitation you should know about.** DSH keeps a session that was *created or opened during the current run* in
+memory and has no way to forget it, so its row would reappear (as an "Ungrouped" entry) even though its files are gone.
+The plugin therefore **hides** such a leftover by archiving it, and the dialog says so. After DSH restarts the leftover is
+gone and a startup sweep removes the archive entry. Sessions from earlier runs vanish completely.
+
+Turning the plugin off brings back the original sidebar list and removes the menu entry. It never changes or deletes anything by itself.
 
 ## How it works
 
@@ -89,19 +120,24 @@ git+https://github.com/schicker108/dsh-session-tree.git
 or from a checkout: `plugin_manager` → `install_bundle` with `link:<path-to-checkout>` (how this machine runs it).
 Client-side change: hard-refresh the GUI (`Ctrl+Shift+R`) after installing or updating.
 
-Revert: remove `@local/session-tree` in the plugin manager. The panel and menu entry disappear; sessions are untouched.
+Revert: click **Classic list** in the sidebar header for the original list, or remove `@local/session-tree` in the plugin
+manager to drop the plugin entirely. Sessions are untouched either way.
 
 ## Requirements and limits
 
-- A DSH build with the workspace sidebar slots (`sidebar.panellist`, `main`,
-  `sidebar.workspaces.session.menu.item`, `shell.overlay`). Developed against `0.2.2-rc.5`.
+- A DSH build with the workspace sidebar slots (`sidebar.workspaces` — which this bundle takes over —,
+  `sidebar.panellist`, `main`, `sidebar.workspaces.session.menu.item`, `shell.overlay`). Developed against `0.2.2-rc.5`.
+  If a future DSH changes `sidebar.workspaces`, switch to *Classic list*; everything else keeps working.
 - The host half finds the DSH home from `$DSH_HOME` (fallback `~/.dsh`).
 - Empty "blank" sessions (what *New Session* shows before you write anything) do have a folder on disk. The tree
   hides them; the normal sidebar hides them too unless selected.
 - Opening a workspace (which this plugin does when you delete the session you are looking at) makes the app create an
   empty blank session in that workspace if it has none. That is the app's normal behaviour, not something the plugin
   adds, and the blank is reused by the next *New Session*.
-- The tree page is not a replacement for the shipped list: search, add-workspace and rename stay where they are.
+- The sidebar tree does not re-implement the shipped list's search across message contents, add-workspace, rename
+  or fork. They stay one click away under *Classic list*. (The shipped menus for those open dialogs that live inside the
+  region the tree replaces, which is why the tree has its own menu and does not borrow the shipped one.)
+- Sub-sessions cannot be deleted one by one: the parent keeps listing them, so delete the parent to remove its tree.
 - English, German and Chinese strings.
 
 ## Verification
@@ -111,7 +147,13 @@ where noted.
 
 | Check | Result |
 |---|---|
-| Unit tests (`npm test`) — file logic, HTTP rules, tree building, string tables (same keys and `{placeholders}` in en / de / zh, no missing or dead key) | 37 / 37 pass |
+| Unit tests (`npm test`) — file logic, HTTP rules, ghost hiding and startup sweep, tree building, string tables (same keys and `{placeholders}` in en / de / zh, no missing or dead key), no BOM or double-encoded text | 46 / 46 pass |
+| **Sidebar tree** replaces the shipped list (all 3 workspaces, counts, nesting, time labels, 0 console errors) | yes |
+| Sidebar menus: session (Open, Pin, Archive, Copy ID, Delete), sub-session (Open, Copy ID), workspace (New session here, Copy path); menu stays open until you act | yes |
+| Pin / Unpin and Archive / Unarchive from the sidebar tree (★ and the *Archived* group follow; registry lists identical to before afterwards) | yes |
+| Filter, *Show N more sessions* / *Show fewer*, click opens the session and highlights it, **+** on a workspace, Delete dialog from the sidebar menu (cancelled), collapsed rail icon expands again | yes |
+| *Classic list* brings the shipped list back, survives a reload, and the page button returns to the tree | yes |
+| A deleted session that the host still lists is hidden (archived), the dialog says so, no "Ungrouped" ghost appears | yes |
 | Routes: wrong method / missing intent header / wrong content type / bad id | 405 / 403 / 415 / 400, nothing deleted |
 | Tree shows all workspaces, counts match the registry, archived groups, running dot | yes |
 | Right-click menu in the tree and in the shipped list; entry geometry matches its neighbours (34 px, same label offset) | yes |
@@ -130,6 +172,9 @@ where noted.
 - Grandchildren (a sub-session that has sub-sessions of its own) on a live system: none exist on this machine. They
   are covered by unit tests, and the plan code is the same recursion that handled the child level live.
 - The case where *Stop and delete* cannot stop the work (unit-tested with fakes only).
+- The sidebar's error fallback (a render failure should show the reason and a *Classic list* button instead of a broken
+  sidebar). It could not be provoked in the live app; the code path is a standard React error boundary.
+- The startup sweep after a real DSH restart (unit-tested; a restart would have ended the session this was built in).
 - The German and Chinese strings on screen. They are checked by test (same keys and placeholders as English, no empty
   or unused string), but switching the app's language only to look at them would have changed your setting.
 - Safari, touch devices.

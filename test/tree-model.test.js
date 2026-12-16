@@ -19,7 +19,7 @@ before(async () => {
     },
   }
   vm.runInNewContext(source, sandbox)
-  const stubReact = { createElement: () => null, useCallback: () => null, useEffect: () => null, useMemo: () => null, useRef: () => null, useState: () => null, useSyncExternalStore: () => null }
+  const stubReact = { Component: class {}, createElement: () => null, useCallback: () => null, useEffect: () => null, useMemo: () => null, useRef: () => null, useState: () => null, useSyncExternalStore: () => null }
   const module = definition.factory((name) => (name === 'react' ? stubReact : {}))
   // The builder runs in a vm realm, so its arrays have a foreign prototype; a JSON round trip
   // hands the assertions plain same-realm values.

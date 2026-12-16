@@ -62,6 +62,25 @@ window.__ModuleLoader__.load({
       'dialog.done': 'Deleted {count} session(s).',
       'dialog.doneHidden': 'DSH keeps {count} of them in memory until it restarts. Their files are gone and they are hidden from your lists.',
       'dialog.ok': 'Done',
+      'side.title': 'Workspaces',
+      'side.filter': 'Filter sessions',
+      'side.classic': 'Classic list (rename, add workspace, …)',
+      'side.more': 'Show {count} more sessions',
+      'side.less': 'Show fewer',
+      'side.newHere': 'New session in this workspace',
+      'side.failed': 'The tree could not be shown ({message}).',
+      'menu.pin': 'Pin session',
+      'menu.unpin': 'Unpin session',
+      'menu.archive': 'Archive session',
+      'menu.unarchive': 'Unarchive session',
+      'menu.copyId': 'Copy session ID',
+      'menu.newSession': 'New session here',
+      'menu.copyPath': 'Copy folder path',
+      'archive.stopTitle': 'Stop running work and archive?',
+      'archive.stopText': 'Work is still running in “{title}”. Archiving stops it first.',
+      'archive.confirm': 'Stop and archive',
+      'error.action': 'That did not work: {message}',
+      'page.useSidebar': 'Show this tree in the sidebar',
       'error.plan': 'Could not read the session details: {message}',
       'error.generic': 'Could not delete: {message}',
       'error.partial': 'Deleted {done}, but {failed} could not be removed ({message}). Try again.',
@@ -103,6 +122,25 @@ window.__ModuleLoader__.load({
       'dialog.done': '{count} Sitzung(en) gelöscht.',
       'dialog.doneHidden': 'DSH hält {count} davon bis zum Neustart noch im Speicher. Die Dateien sind weg, in deinen Listen sind sie ausgeblendet.',
       'dialog.ok': 'Fertig',
+      'side.title': 'Workspaces',
+      'side.filter': 'Sitzungen filtern',
+      'side.classic': 'Klassische Liste (umbenennen, Workspace hinzufügen, …)',
+      'side.more': '{count} weitere Sitzungen anzeigen',
+      'side.less': 'Weniger anzeigen',
+      'side.newHere': 'Neue Sitzung in diesem Workspace',
+      'side.failed': 'Der Baum konnte nicht angezeigt werden ({message}).',
+      'menu.pin': 'Sitzung anheften',
+      'menu.unpin': 'Anheften aufheben',
+      'menu.archive': 'Sitzung archivieren',
+      'menu.unarchive': 'Archivierung aufheben',
+      'menu.copyId': 'Sitzungs-ID kopieren',
+      'menu.newSession': 'Neue Sitzung hier',
+      'menu.copyPath': 'Ordnerpfad kopieren',
+      'archive.stopTitle': 'Laufende Arbeit stoppen und archivieren?',
+      'archive.stopText': 'In „{title}“ läuft noch Arbeit. Beim Archivieren wird sie zuerst gestoppt.',
+      'archive.confirm': 'Stoppen und archivieren',
+      'error.action': 'Das hat nicht geklappt: {message}',
+      'page.useSidebar': 'Diesen Baum in der Seitenleiste zeigen',
       'error.plan': 'Die Sitzungsdetails konnten nicht gelesen werden: {message}',
       'error.generic': 'Löschen fehlgeschlagen: {message}',
       'error.partial': '{done} gelöscht, aber {failed} konnten nicht entfernt werden ({message}). Bitte erneut versuchen.',
@@ -144,6 +182,25 @@ window.__ModuleLoader__.load({
       'dialog.done': '已删除 {count} 个会话。',
       'dialog.doneHidden': 'DSH 在重启前仍会在内存中保留其中 {count} 个。它们的文件已删除，并已从列表中隐藏。',
       'dialog.ok': '完成',
+      'side.title': '工作区',
+      'side.filter': '筛选会话',
+      'side.classic': '经典列表（重命名、添加工作区等）',
+      'side.more': '再显示 {count} 个会话',
+      'side.less': '收起',
+      'side.newHere': '在此工作区新建会话',
+      'side.failed': '无法显示会话树（{message}）。',
+      'menu.pin': '置顶会话',
+      'menu.unpin': '取消置顶',
+      'menu.archive': '归档会话',
+      'menu.unarchive': '取消归档',
+      'menu.copyId': '复制会话 ID',
+      'menu.newSession': '在此新建会话',
+      'menu.copyPath': '复制文件夹路径',
+      'archive.stopTitle': '停止运行并归档？',
+      'archive.stopText': '“{title}”仍在运行。归档会先停止它。',
+      'archive.confirm': '停止并归档',
+      'error.action': '操作失败：{message}',
+      'page.useSidebar': '在侧边栏中显示此树',
       'error.plan': '无法读取会话详情：{message}',
       'error.generic': '删除失败：{message}',
       'error.partial': '已删除 {done}，但有 {failed} 个无法移除（{message}）。请重试。',
@@ -190,6 +247,27 @@ window.__ModuleLoader__.load({
 .st-menuitem:hover,.st-menuitem:focus-visible{outline:none;background:var(--dsw-alias-interactive-bg-hover)}
 .st-menuitem[data-danger="true"]{color:var(--dsw-alias-state-error-primary)}
 .st-menuitem[data-danger="true"]:hover,.st-menuitem[data-danger="true"]:focus-visible{background:var(--dsw-alias-interactive-bg-hover-danger,var(--dsw-alias-interactive-bg-hover))}
+/* The sidebar variant: the tree in place of the shipped Workspaces list. */
+.st-side{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;min-width:0;overflow-y:auto;padding:0 4px 8px;color:var(--dsw-alias-label-primary)}
+.st-sidehead{display:flex;align-items:center;gap:2px;padding:6px 6px 4px 8px;color:var(--dsw-alias-label-secondary);font-size:13px}
+.st-sidetitle{flex:1 1 auto;min-width:0}
+.st-hbtn{flex:none;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:none;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
+.st-hbtn:hover,.st-hbtn:focus-visible{outline:none;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.st-side .st-search{height:30px;margin:0 4px 6px;width:calc(100% - 8px)}
+.st-side .st-ws{margin-top:2px}
+.st-side .st-wshead{padding:5px 6px;gap:6px}
+.st-side .st-wsname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1 1 auto;font-weight:500}
+.st-wsplus{flex:none;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-label-tertiary);opacity:0}
+.st-wshead:hover .st-wsplus,.st-wshead:focus-visible .st-wsplus{opacity:1}
+.st-wsplus:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.st-side .st-row{min-height:28px;gap:5px;padding-top:1px;padding-bottom:1px}
+.st-side .st-rowname{font-size:13px}
+.st-row[data-selected="true"]{background:var(--dsw-alias-interactive-bg-hover)}
+.st-time{flex:none;font-size:11px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}
+.st-morebtn{margin:2px 0 2px 24px;padding:3px 8px;border:none;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:12px;text-align:left;cursor:pointer}
+.st-morebtn:hover,.st-morebtn:focus-visible{outline:none;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}
+.st-notice{margin:2px 4px 6px;padding:5px 8px;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-state-error-primary);font-size:12px;line-height:17px}
+.st-rail{display:flex;justify-content:center;padding:6px 0}
 /* Entry inside the shipped session menu: same 34px height, 8px padding, 6px gap and 14px icon column as its neighbours. */
 .st-shipitem{display:flex;width:100%;align-items:center;gap:6px;min-height:34px;padding:0 8px;border:none;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-state-error-primary);font:inherit;font-size:13px;text-align:left;cursor:pointer}
 .st-shipitem:hover,.st-shipitem:focus-visible{outline:none;background:var(--dsw-alias-interactive-bg-hover-danger,var(--dsw-alias-interactive-bg-hover))}
@@ -245,6 +323,8 @@ window.__ModuleLoader__.load({
           id,
           title,
           running: row.running === true,
+          updatedAt: Number(row.updatedAt) || 0,
+          selected: Boolean(row.retainedBy && row.retainedBy.mainView > 0),
           archived: archivedSet.has(id),
           pinned: pinRank.has(id),
           children,
@@ -301,6 +381,28 @@ window.__ModuleLoader__.load({
         toggle,
       }
     })()
+
+    // ───────────────────────────── sidebar mode ─────────────────────────────
+    const MODE_KEY = 'session-tree.sidebar.v1'
+    /** 'tree' = the tree replaces the sidebar's Workspaces list (default); 'classic' = the shipped list. */
+    const modeStore = (() => {
+      const read = () => {
+        try { return window.localStorage.getItem(MODE_KEY) === 'classic' ? 'classic' : 'tree' } catch { return 'tree' }
+      }
+      let mode = read()
+      const listeners = new Set()
+      return {
+        get: () => mode,
+        subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener) },
+        set: (next) => {
+          mode = next
+          try { window.localStorage.setItem(MODE_KEY, next) } catch { /* ignore */ }
+          listeners.forEach((listener) => listener())
+        },
+      }
+    })()
+    /** Mount or unmount the sidebar tree and remember the choice (set in apply). */
+    let setSidebarMode = (mode) => { modeStore.set(mode) }
 
     // ───────────────────────────── delete controller ─────────────────────────────
     let titleLookup = () => null
@@ -511,7 +613,8 @@ window.__ModuleLoader__.load({
       return useSyncExternalStore(subscribe, () => store.getSnapshot())
     }
 
-    function ContextMenu({ menu, onClose, onOpen, onDelete }) {
+    /** A small popup menu. `menu` = { x, y, items: [{ label, run, danger? }] }. */
+    function ContextMenu({ menu, onClose }) {
       const ref = useRef(null)
       useEffect(() => {
         const away = (event) => { if (ref.current && !ref.current.contains(event.target)) onClose() }
@@ -520,7 +623,8 @@ window.__ModuleLoader__.load({
         document.addEventListener('keydown', key, true)
         window.addEventListener('blur', onClose)
         window.addEventListener('resize', onClose)
-        window.addEventListener('scroll', onClose, true)
+        // No scroll listener on purpose: the host's own sidebar scroll area fires scroll events by itself
+        // whenever its live footer re-lays-out, which used to close this menu while it was being used.
         const first = ref.current && ref.current.querySelector('button')
         if (first) first.focus()
         return () => {
@@ -528,7 +632,6 @@ window.__ModuleLoader__.load({
           document.removeEventListener('keydown', key, true)
           window.removeEventListener('blur', onClose)
           window.removeEventListener('resize', onClose)
-          window.removeEventListener('scroll', onClose, true)
         }
       }, [onClose])
       const onKeyDown = (event) => {
@@ -538,14 +641,24 @@ window.__ModuleLoader__.load({
         const at = items.indexOf(document.activeElement)
         items[(at + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus()
       }
-      const left = Math.max(4, Math.min(menu.x, window.innerWidth - 220))
-      const top = Math.max(4, Math.min(menu.y, window.innerHeight - 96))
+      const left = Math.max(4, Math.min(menu.x, window.innerWidth - 230))
+      const top = Math.max(4, Math.min(menu.y, window.innerHeight - (menu.items.length * 34 + 14)))
       return ReactDOM.createPortal(
         h(
           'div',
           { ref, className: 'st-menu', role: 'menu', style: { left, top }, onKeyDown },
-          h('button', { type: 'button', role: 'menuitem', className: 'st-menuitem', onClick: () => { onClose(); onOpen(menu.node); } }, t('menu.open')),
-          h('button', { type: 'button', role: 'menuitem', className: 'st-menuitem', 'data-danger': 'true', onClick: () => { onClose(); onDelete(menu.node); } }, t('menu.delete')),
+          menu.items.map((item, index) => h(
+            'button',
+            {
+              key: index,
+              type: 'button',
+              role: 'menuitem',
+              className: 'st-menuitem',
+              'data-danger': item.danger ? 'true' : undefined,
+              onClick: () => { onClose(); item.run() },
+            },
+            item.label,
+          )),
         ),
         document.body,
       )
@@ -557,15 +670,17 @@ window.__ModuleLoader__.load({
       const open = hasChildren && (node.forceOpen || uiState.openSessions.includes(node.id))
       const toggle = () => ui.toggle('openSessions', node.id)
       const isSub = depth > 0
+      const compact = ctx.compact === true
       const onKeyDown = (event) => {
         if (event.key === 'Enter') { event.preventDefault(); ctx.open(node) }
-        else if (event.key === 'Delete') { event.preventDefault(); ctx.remove(node) }
+        // Only a whole top-level session can be deleted: a lone sub-session would stay listed by its parent.
+        else if (event.key === 'Delete' && depth === 0) { event.preventDefault(); ctx.remove(node) }
         else if (event.key === 'ArrowRight' && hasChildren && !open) { event.preventDefault(); toggle() }
         else if (event.key === 'ArrowLeft' && hasChildren && open) { event.preventDefault(); toggle() }
         else if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
           event.preventDefault()
           const box = event.currentTarget.getBoundingClientRect()
-          onMenu({ node, x: box.left + 24, y: box.bottom })
+          onMenu({ node, depth, x: box.left + 24, y: box.bottom })
         }
       }
       return h(
@@ -582,10 +697,11 @@ window.__ModuleLoader__.load({
             'data-archived': node.archived ? 'true' : 'false',
             'data-sub': isSub ? 'true' : 'false',
             'data-menu': menuId === node.id ? 'true' : 'false',
-            style: { paddingLeft: 8 + (depth + 1) * 18 },
+            'data-selected': node.selected ? 'true' : 'false',
+            style: { paddingLeft: compact ? 10 + depth * 14 : 8 + (depth + 1) * 18 },
             onClick: () => ctx.open(node),
             onKeyDown,
-            onContextMenu: (event) => { event.preventDefault(); onMenu({ node, x: event.clientX, y: event.clientY }) },
+            onContextMenu: (event) => { event.preventDefault(); onMenu({ node, depth, x: event.clientX, y: event.clientY }) },
           },
           hasChildren
             ? h(
@@ -600,17 +716,20 @@ window.__ModuleLoader__.load({
           node.descendants > 0
             ? h('span', { className: 'st-badge', title: t('row.sub', { count: node.descendants }) }, node.descendants)
             : null,
-          h(
-            'button',
-            {
-              type: 'button',
-              className: 'st-iconbtn',
-              title: t('row.delete'),
-              'aria-label': t('row.delete'),
-              onClick: (event) => { event.stopPropagation(); ctx.remove(node) },
-            },
-            TrashIcon(),
-          ),
+          compact && depth === 0 && ctx.time ? h('span', { className: 'st-time' }, ctx.time(node)) : null,
+          !compact && depth === 0
+            ? h(
+              'button',
+              {
+                type: 'button',
+                className: 'st-iconbtn',
+                title: t('row.delete'),
+                'aria-label': t('row.delete'),
+                onClick: (event) => { event.stopPropagation(); ctx.remove(node) },
+              },
+              TrashIcon(),
+            )
+            : null,
         ),
         open
           ? h('div', { role: 'group' }, node.children.map((child) => h(TreeRow, { key: child.id, node: child, depth: depth + 1, ctx, menuId, onMenu })))
@@ -625,6 +744,13 @@ window.__ModuleLoader__.load({
       const [filter, setFilter] = useState('')
       const [menu, setMenu] = useState(null)
       const closeMenu = useCallback(() => setMenu(null), [])
+      const mode = useSyncExternalStore(modeStore.subscribe, modeStore.get)
+      const openMenu = useCallback(({ node, depth, x, y }) => {
+        const items = [{ label: t('menu.open'), run: () => ctx.open(node.id) }]
+        // Deleting is a whole-tree action: only top-level sessions offer it.
+        if (depth === 0) items.push({ label: t('menu.delete'), danger: true, run: () => controller.request(node.id, node.title) })
+        setMenu({ id: node.id, x, y, items })
+      }, [ctx])
 
       const tree = useMemo(
         () => buildTree({ workspaces, sessions, archived: workspaces.archivedSessionIds, pinned: workspaces.pinnedSessionIds, filter }),
@@ -644,7 +770,7 @@ window.__ModuleLoader__.load({
         content = h('div', { role: 'tree', 'aria-label': t('page.title') }, tree.map((ws) => {
           const wsOpen = filtering || !uiState.closedWorkspaces.includes(ws.id)
           const archivedOpen = filtering || uiState.openArchived.includes(ws.id)
-          const row = (node) => h(TreeRow, { key: node.id, node, depth: 0, ctx: rowCtx, menuId: menu && menu.node.id, onMenu: setMenu })
+          const row = (node) => h(TreeRow, { key: node.id, node, depth: 0, ctx: rowCtx, menuId: menu && menu.id, onMenu: openMenu })
           return h(
             'div',
             { key: ws.id, className: 'st-ws', role: 'none' },
@@ -682,7 +808,14 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { className: 'st-inner' },
-          h('div', { className: 'st-head' }, h('h2', { className: 'st-title' }, t('page.title')), h('span', { className: 'st-hint' }, t('page.hint'))),
+          h(
+            'div',
+            { className: 'st-head' },
+            h('h2', { className: 'st-title' }, t('page.title')),
+            mode === 'classic'
+              ? h('button', { type: 'button', className: 'st-btn', onClick: () => setSidebarMode('tree') }, t('page.useSidebar'))
+              : h('span', { className: 'st-hint' }, t('page.hint')),
+          ),
           h('input', {
             className: 'st-search',
             type: 'search',
@@ -693,8 +826,282 @@ window.__ModuleLoader__.load({
           }),
           content,
         ),
-        menu ? h(ContextMenu, { menu, onClose: closeMenu, onOpen: (node) => ctx.open(node.id), onDelete: (node) => controller.request(node.id, node.title) }) : null,
+        menu ? h(ContextMenu, { menu, onClose: closeMenu }) : null,
       )
+    }
+
+    // ───────────────────────────── the sidebar variant ─────────────────────────────
+    /** What the host gives us, filled in by apply(); the sidebar component reads it from here. */
+    const host = { workspaces: null, sessions: null, open: () => {}, openWorkspace: () => {} }
+    const SIDEBAR_LIMIT = 7
+
+    const iconProps = { width: 15, height: 15, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' }
+    const SearchIcon = () => h('svg', iconProps, h('circle', { cx: 7, cy: 7, r: 4.5 }), h('path', { d: 'M10.5 10.5 14 14' }))
+    const ListIcon = () => h('svg', iconProps, h('path', { d: 'M3 4.5h10M3 8h10M3 11.5h10' }))
+    const PlusIcon = () => h('svg', { ...iconProps, width: 13, height: 13 }, h('path', { d: 'M8 3.5v9M3.5 8h9' }))
+
+    function useNow(intervalMs) {
+      const [now, setNow] = useState(Date.now())
+      useEffect(() => {
+        const id = setInterval(() => setNow(Date.now()), intervalMs)
+        return () => clearInterval(id)
+      }, [intervalMs])
+      return now
+    }
+
+    /** "5min", "3h", "2d", "3w" - the same compact style as the shipped list. */
+    const agoLabel = (timestamp, now) => {
+      if (!timestamp) return ''
+      const minutes = Math.floor((now - timestamp) / 60000)
+      if (minutes < 1) return '<1min'
+      if (minutes < 60) return `${minutes}min`
+      const hours = Math.floor(minutes / 60)
+      if (hours < 24) return `${hours}h`
+      const days = Math.floor(hours / 24)
+      return days < 14 ? `${days}d` : `${Math.floor(days / 7)}w`
+    }
+
+    const copyText = (text) => {
+      try { void navigator.clipboard.writeText(text) } catch { /* clipboard may be unavailable */ }
+    }
+
+    /** If the tree ever fails to render, show why and offer the shipped list instead of a broken sidebar. */
+    class SidebarBoundary extends React.Component {
+      constructor(props) {
+        super(props)
+        this.state = { error: null }
+      }
+
+      static getDerivedStateFromError(error) {
+        return { error }
+      }
+
+      render() {
+        if (this.state.error === null) return this.props.children
+        const message = String((this.state.error && this.state.error.message) || this.state.error)
+        return h(
+          'div',
+          { className: 'st-side' },
+          h('div', { className: 'st-notice', role: 'alert' }, t('side.failed', { message })),
+          h('button', { type: 'button', className: 'st-btn', style: { margin: '0 8px' }, onClick: () => setSidebarMode('classic') }, t('side.classic')),
+        )
+      }
+    }
+
+    function SidebarBrowser({ wide, expandSidebar }) {
+      const workspaces = useStore(host.workspaces.list)
+      const sessions = useStore(host.sessions.list)
+      const uiState = useSyncExternalStore(ui.subscribe, ui.get)
+      const now = useNow(60000)
+      const [filter, setFilter] = useState('')
+      const [showFilter, setShowFilter] = useState(false)
+      const [menu, setMenu] = useState(null)
+      const [showAll, setShowAll] = useState({})
+      const [notice, setNotice] = useState(null)
+      const [stopArchive, setStopArchive] = useState(null)
+      const closeMenu = useCallback(() => setMenu(null), [])
+      const fail = useCallback((error) => { setNotice(t('error.action', { message: String((error && error.message) || error) })) }, [])
+      useEffect(() => {
+        if (notice === null) return undefined
+        const id = setTimeout(() => setNotice(null), 7000)
+        return () => clearTimeout(id)
+      }, [notice])
+
+      const tree = useMemo(
+        () => buildTree({ workspaces, sessions, archived: workspaces.archivedSessionIds, pinned: workspaces.pinnedSessionIds, filter }),
+        [workspaces, sessions, filter],
+      )
+
+      const archive = useCallback(async (node) => {
+        try {
+          await host.workspaces.archiveSession(node.id)
+        } catch (error) {
+          const code = error && error.rpcError && error.rpcError.code
+          if (code === 'workspace/session-active') setStopArchive(node)
+          else fail(error)
+        }
+      }, [fail])
+
+      const newHere = useCallback((workspaceId) => {
+        try { Promise.resolve(host.openWorkspace(workspaceId)).catch(fail) } catch (error) { fail(error) }
+      }, [fail])
+
+      const rowCtx = useMemo(() => ({
+        compact: true,
+        open: (node) => host.open(node.id),
+        remove: (node) => controller.request(node.id, node.title),
+        time: (node) => agoLabel(node.updatedAt, now),
+      }), [now])
+
+      const openRowMenu = useCallback(({ node, depth, x, y }) => {
+        const items = [{ label: t('menu.open'), run: () => host.open(node.id) }]
+        if (depth === 0) {
+          if (!node.archived) {
+            items.push({
+              label: node.pinned ? t('menu.unpin') : t('menu.pin'),
+              run: () => { (node.pinned ? host.workspaces.unpinSession(node.id) : host.workspaces.pinSession(node.id)).catch(fail) },
+            })
+          }
+          items.push({
+            label: node.archived ? t('menu.unarchive') : t('menu.archive'),
+            run: () => { if (node.archived) host.workspaces.unarchiveSession(node.id).catch(fail); else archive(node) },
+          })
+        }
+        items.push({ label: t('menu.copyId'), run: () => copyText(node.id) })
+        if (depth === 0) items.push({ label: t('menu.delete'), danger: true, run: () => controller.request(node.id, node.title) })
+        setMenu({ id: node.id, x, y, items })
+      }, [archive, fail])
+
+      if (!wide) {
+        return h(
+          'div',
+          { className: 'st-rail' },
+          h('button', { type: 'button', className: 'st-hbtn', title: t('panel'), 'aria-label': t('panel'), onClick: () => { if (expandSidebar) expandSidebar() } }, PanelIcon({ size: 18 })),
+        )
+      }
+
+      const filtering = filter.trim() !== ''
+      const loading = workspaces.phase !== 'ready' || sessions.phase !== 'ready'
+      let content
+      if (loading && tree.length === 0) content = h('div', { className: 'st-note', role: 'status' }, t('state.loading'))
+      else if (tree.length === 0) content = h('div', { className: 'st-note' }, filtering ? t('state.noMatches') : t('state.noWorkspaces'))
+      else {
+        content = tree.map((ws) => {
+          const open = filtering || !uiState.closedWorkspaces.includes(ws.id)
+          const archivedOpen = filtering || uiState.openArchived.includes(ws.id)
+          const all = filtering || showAll[ws.id] === true
+          const visible = all ? ws.top : ws.top.slice(0, SIDEBAR_LIMIT)
+          const hidden = ws.top.length - visible.length
+          const row = (node) => h(TreeRow, { key: node.id, node, depth: 0, ctx: rowCtx, menuId: menu && menu.id, onMenu: openRowMenu })
+          return h(
+            'div',
+            { key: ws.id, className: 'st-ws', role: 'none' },
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'st-wshead',
+                'aria-expanded': open,
+                title: ws.path,
+                onClick: () => ui.toggle('closedWorkspaces', ws.id),
+                onContextMenu: (event) => {
+                  event.preventDefault()
+                  setMenu({
+                    id: `ws:${ws.id}`,
+                    x: event.clientX,
+                    y: event.clientY,
+                    items: [
+                      { label: t('menu.newSession'), run: () => newHere(ws.id) },
+                      { label: t('menu.copyPath'), run: () => copyText(ws.path) },
+                    ],
+                  })
+                },
+              },
+              Chevron(open),
+              h('span', { className: 'st-wsname' }, ws.title),
+              h(
+                'span',
+                { className: 'st-wsplus', role: 'button', title: t('side.newHere'), 'aria-label': t('side.newHere'), onClick: (event) => { event.stopPropagation(); newHere(ws.id) } },
+                PlusIcon(),
+              ),
+              h('span', { className: 'st-count' }, ws.total),
+            ),
+            open
+              ? [
+                ws.top.length === 0 && ws.archived.length === 0 ? h('div', { key: 'none', className: 'st-note' }, t('state.noSessions')) : visible.map(row),
+                hidden > 0
+                  ? h('button', { key: 'more', type: 'button', className: 'st-morebtn', onClick: () => setShowAll({ ...showAll, [ws.id]: true }) }, t('side.more', { count: hidden }))
+                  : null,
+                !filtering && showAll[ws.id] === true && ws.top.length > SIDEBAR_LIMIT
+                  ? h('button', { key: 'less', type: 'button', className: 'st-morebtn', onClick: () => setShowAll({ ...showAll, [ws.id]: false }) }, t('side.less'))
+                  : null,
+                ws.archived.length > 0
+                  ? h(
+                    'button',
+                    { key: 'arch', type: 'button', className: 'st-archhead', 'aria-expanded': archivedOpen, onClick: () => ui.toggle('openArchived', ws.id) },
+                    Chevron(archivedOpen),
+                    t('archived.heading', { count: ws.archived.length }),
+                  )
+                  : null,
+                archivedOpen ? ws.archived.map(row) : null,
+              ]
+              : null,
+          )
+        })
+      }
+
+      return h(
+        'div',
+        { className: 'st-side' },
+        h(
+          'div',
+          { className: 'st-sidehead' },
+          h('span', { className: 'st-sidetitle' }, t('side.title')),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'st-hbtn',
+              title: t('side.filter'),
+              'aria-label': t('side.filter'),
+              'aria-pressed': showFilter,
+              onClick: () => { if (showFilter) setFilter(''); setShowFilter(!showFilter) },
+            },
+            SearchIcon(),
+          ),
+          h('button', { type: 'button', className: 'st-hbtn', title: t('side.classic'), 'aria-label': t('side.classic'), onClick: () => setSidebarMode('classic') }, ListIcon()),
+        ),
+        notice !== null ? h('div', { className: 'st-notice', role: 'alert' }, notice) : null,
+        showFilter
+          ? h('input', {
+            className: 'st-search',
+            type: 'search',
+            autoFocus: true,
+            value: filter,
+            placeholder: t('side.filter'),
+            'aria-label': t('side.filter'),
+            onChange: (event) => setFilter(event.target.value),
+            onKeyDown: (event) => { if (event.key === 'Escape') { setFilter(''); setShowFilter(false) } },
+          })
+          : null,
+        h('div', { role: 'tree', 'aria-label': t('side.title') }, content),
+        menu ? h(ContextMenu, { menu, onClose: closeMenu }) : null,
+        stopArchive !== null
+          ? h(
+            P.Modal,
+            {
+              open: true,
+              onClose: () => setStopArchive(null),
+              title: t('archive.stopTitle'),
+              closeLabel: t('dialog.close'),
+              footer: h(
+                'div',
+                { className: 'st-foot' },
+                h('button', { type: 'button', className: 'st-btn', onClick: () => setStopArchive(null) }, t('dialog.cancel')),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'st-btn',
+                    'data-danger': 'true',
+                    onClick: () => {
+                      const target = stopArchive
+                      setStopArchive(null)
+                      host.workspaces.archiveSession(target.id, { stopActivity: true }).catch(fail)
+                    },
+                  },
+                  t('archive.confirm'),
+                ),
+              ),
+            },
+            h('div', { className: 'st-dlg' }, h('p', null, t('archive.stopText', { title: stopArchive.title }))),
+          )
+          : null,
+      )
+    }
+
+    function SidebarRoot(props) {
+      return h(SidebarBoundary, null, h(SidebarBrowser, props))
     }
 
     function PanelIcon({ size }) {
@@ -744,6 +1151,10 @@ window.__ModuleLoader__.load({
           } catch { /* ditto */ }
         }
         const page = { workspaces: ctx.workspaces, sessions: ctx.sessions, open }
+        host.workspaces = ctx.workspaces
+        host.sessions = ctx.sessions
+        host.open = open
+        host.openWorkspace = (workspaceId) => ctx.uiWorkspace.openWorkspace(workspaceId)
 
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL_ID, locale: NS }, () => h(TreePage, { ctx: page })))
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register(
@@ -758,6 +1169,32 @@ window.__ModuleLoader__.load({
           { name: 'shell.overlay', id: 'session-tree.delete-dialog', locale: NS },
           DeleteDialog,
         ))
+
+        // The tree takes the place of the sidebar's Workspaces list. Registering at a lower priority number than
+        // the shipped browser (which sits at 0) makes ours the one that renders; disposing it brings the shipped
+        // list back, which is what the "Classic list" button does. The choice is remembered.
+        let sidebarRegistration = null
+        const mountSidebar = () => {
+          if (sidebarRegistration === null) {
+            sidebarRegistration = ctx.slots.register({ name: 'sidebar.workspaces', priority: -1, locale: NS }, SidebarRoot)
+          }
+        }
+        const unmountSidebar = () => {
+          if (sidebarRegistration !== null) {
+            const dispose = sidebarRegistration
+            sidebarRegistration = null
+            dispose()
+          }
+        }
+        setSidebarMode = (mode) => {
+          modeStore.set(mode)
+          if (mode === 'tree') mountSidebar()
+          else unmountSidebar()
+        }
+        ctx.slots.inject('sidebar.workspaces', () => {
+          if (modeStore.get() === 'tree') mountSidebar()
+          return unmountSidebar
+        })
       },
       /** Test hook: the pure tree builder and the string tables. */
       __test: { buildTree, dictionaries: { en, de, zh } },

@@ -46,6 +46,20 @@ Stored in the **parent's** cache file: `rows.subagentCatalog.val.head.values[]`,
 - `ctx.waterfall('workspace/session-activity', { sessionId })` answers "is anything running here?" — the same
   question the shipped *Archive* action asks.
 
+## Why a deleted session can still show up (and what the plugin does about it)
+
+`ApiSessionList.list()` builds the sidebar list from `sessionQuery.listSessions()` = the persistence `list()`, which is
+the session files on disk **plus a `pending` set of sessions created in this process**, and attached live sessions are
+summarised from memory. Neither the persistence layer nor the session store has a way to forget a session (the store's
+detach disposer belongs to the agent fiber that created it). So a session created or opened during the current run keeps
+being listed after its files are removed — as an "Ungrouped" row, because it no longer belongs to any workspace.
+Sessions from earlier runs are read from disk and disappear as soon as their files do.
+
+The sidebar hides archived sessions, so after removing the files the plugin asks `registry.sessionKnown(id)`; if the host
+still knows the session it archives it (with `stopActivity`) instead of un-archiving it, and reports it as `hidden`. A
+sweep ~20 s after startup removes archived / pinned entries whose session exists neither on disk nor in the host.
+(`sessionKnown` reads the registry's cached header index, so the plugin refreshes that index first.)
+
 ## Client-side data the tree uses
 
 - `ctx.workspaces.list` → `{ items: [{ workspaceId, path, title, sessionIds }], archivedSessionIds, pinnedSessionIds, phase }`
@@ -57,6 +71,7 @@ Stored in the **parent's** cache file: `rows.subagentCatalog.val.head.values[]`,
 
 | Slot | For |
 |---|---|
-| `sidebar.panellist` (id `session-tree`) + `main` (key `session-tree`) | the panel icon and its page |
+| `sidebar.workspaces` (single; registered with `priority: -1`, the shipped browser sits at 0) | the sidebar tree. Disposing the registration brings the shipped list back — that is the *Classic list* switch. It shadows the shipped UI (`replaceRisk: shadows-shipped-ui`): the shipped Rename / archive-confirm / workspace dialogs live inside this region, so the tree uses its own menu and never borrows the shipped one. |
+| `sidebar.panellist` (id `session-tree`) + `main` (key `session-tree`) | the panel icon and its full-width page |
 | `sidebar.workspaces.session.menu.item` | *Delete permanently…* in the shipped session menu (right-click and "…") |
 | `shell.overlay` | the confirmation dialog |
