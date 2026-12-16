@@ -111,7 +111,7 @@ where noted.
 
 | Check | Result |
 |---|---|
-| Unit tests (`npm test`) — file logic, HTTP rules, tree building | 33 / 33 pass |
+| Unit tests (`npm test`) — file logic, HTTP rules, tree building, string tables (same keys and `{placeholders}` in en / de / zh, no missing or dead key) | 37 / 37 pass |
 | Routes: wrong method / missing intent header / wrong content type / bad id | 405 / 403 / 415 / 400, nothing deleted |
 | Tree shows all workspaces, counts match the registry, archived groups, running dot | yes |
 | Right-click menu in the tree and in the shipped list; entry geometry matches its neighbours (34 px, same label offset) | yes |
@@ -120,6 +120,8 @@ where noted.
 | **Real delete of a parent with a sub-session**, run twice: once while both were still running (dialog offered **Stop and delete**), once after both had finished | "Deleted 2 session(s)"; both folders, both caches (the child's cache is named `<uuid>.json`, not `session-<uuid>.json`), index entry and archive/pin entries gone; before/after file lists match exactly except for the app's own blank session |
 | Deleting the session open in the main view | view leaves it |
 | Click to open a session and a sub-session from the tree | opens |
+| Keyboard: `→` / `←` expand / collapse, `Enter` open, `Menu` and `Shift+F10` context menu, `Esc` closes it, `Delete` opens the dialog (cancelled, nothing removed) | works |
+| Expanded sessions and collapsed workspaces survive a page reload | yes |
 | Dark theme; 390 px wide (no horizontal overflow, long titles truncate) | ok |
 | Plugin detail page (description, preview image, 1 running component) | ok |
 
@@ -128,8 +130,8 @@ where noted.
 - Grandchildren (a sub-session that has sub-sessions of its own) on a live system: none exist on this machine. They
   are covered by unit tests, and the plan code is the same recursion that handled the child level live.
 - The case where *Stop and delete* cannot stop the work (unit-tested with fakes only).
-- The keyboard shortcuts, and that expanded / collapsed state survives a reload.
-- The German and Chinese strings (they load, but were not looked at on screen).
+- The German and Chinese strings on screen. They are checked by test (same keys and placeholders as English, no empty
+  or unused string), but switching the app's language only to look at them would have changed your setting.
 - Safari, touch devices.
 
 ![Dark theme](docs/shot-6-dark.png)

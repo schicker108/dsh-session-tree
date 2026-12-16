@@ -1,10 +1,10 @@
-/**
+﻿/**
  * Client half of @local/session-tree.
  *
- *  1. A "Session tree" panel in the sidebar: workspaces → sessions → sub-sessions, built live
+ *  1. A "Session tree" panel in the sidebar: workspaces â†’ sessions â†’ sub-sessions, built live
  *     from the workspace and session lists the GUI already holds (nothing is hard-coded, so
  *     workspaces you add later appear by themselves).
- *  2. "Delete permanently…" in the shipped session menu (right-click and the "…" button) and in
+ *  2. "Delete permanentlyâ€¦" in the shipped session menu (right-click and the "â€¦" button) and in
  *     the tree's own right-click menu.
  *  3. One confirmation dialog for both, which asks the host what would be removed first.
  *
@@ -26,13 +26,13 @@ window.__ModuleLoader__.load({
     const UI_KEY = 'session-tree.ui.v1'
     const LIST_LIMIT = 8
 
-    // ───────────────────────────── dictionaries ─────────────────────────────
+    // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ dictionaries â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     const en = {
       panel: 'Session tree',
       'page.title': 'Workspaces and sessions',
       'page.hint': 'Right-click a session to delete it permanently.',
-      'search.placeholder': 'Filter sessions…',
-      'state.loading': 'Loading sessions…',
+      'search.placeholder': 'Filter sessionsâ€¦',
+      'state.loading': 'Loading sessionsâ€¦',
       'state.noWorkspaces': 'No workspaces yet.',
       'state.noSessions': 'No sessions in this workspace.',
       'state.noMatches': 'No sessions match the filter.',
@@ -43,22 +43,22 @@ window.__ModuleLoader__.load({
       'row.sub': '{count} sub-sessions',
       'row.expand': 'Expand',
       'row.collapse': 'Collapse',
-      'row.delete': 'Delete permanently…',
+      'row.delete': 'Delete permanentlyâ€¦',
       'menu.open': 'Open',
-      'menu.delete': 'Delete permanently…',
+      'menu.delete': 'Delete permanentlyâ€¦',
       'dialog.title': 'Delete session permanently?',
       'dialog.close': 'Close',
-      'dialog.loading': 'Checking what would be deleted…',
-      'dialog.intro': 'You are about to permanently delete “{title}”.',
+      'dialog.loading': 'Checking what would be deletedâ€¦',
+      'dialog.intro': 'You are about to permanently delete â€œ{title}â€.',
       'dialog.subOne': 'This also deletes 1 sub-session.',
       'dialog.subMany': 'This also deletes {count} sub-sessions.',
-      'dialog.more': '…and {count} more',
+      'dialog.more': 'â€¦and {count} more',
       'dialog.irreversible': 'This cannot be undone. Files these sessions created in the workspace are not touched.',
       'dialog.active': 'Work is still running in {count} of these sessions. It will be stopped first.',
       'dialog.cancel': 'Cancel',
       'dialog.confirm': 'Delete permanently',
       'dialog.confirmStop': 'Stop and delete',
-      'dialog.deleting': 'Deleting…',
+      'dialog.deleting': 'Deletingâ€¦',
       'dialog.done': 'Deleted {count} session(s).',
       'dialog.ok': 'Done',
       'error.plan': 'Could not read the session details: {message}',
@@ -70,87 +70,87 @@ window.__ModuleLoader__.load({
     const de = {
       panel: 'Sitzungsbaum',
       'page.title': 'Workspaces und Sitzungen',
-      'page.hint': 'Rechtsklick auf eine Sitzung, um sie endgültig zu löschen.',
-      'search.placeholder': 'Sitzungen filtern…',
-      'state.loading': 'Sitzungen werden geladen…',
+      'page.hint': 'Rechtsklick auf eine Sitzung, um sie endgÃ¼ltig zu lÃ¶schen.',
+      'search.placeholder': 'Sitzungen filternâ€¦',
+      'state.loading': 'Sitzungen werden geladenâ€¦',
       'state.noWorkspaces': 'Noch keine Workspaces.',
       'state.noSessions': 'Keine Sitzungen in diesem Workspace.',
       'state.noMatches': 'Keine Sitzung passt zum Filter.',
       'workspace.count': '{count} Sitzungen',
       'archived.heading': 'Archiviert ({count})',
-      'row.running': 'Läuft',
+      'row.running': 'LÃ¤uft',
       'row.pinned': 'Angeheftet',
       'row.sub': '{count} Untersitzungen',
       'row.expand': 'Aufklappen',
       'row.collapse': 'Zuklappen',
-      'row.delete': 'Endgültig löschen…',
-      'menu.open': 'Öffnen',
-      'menu.delete': 'Endgültig löschen…',
-      'dialog.title': 'Sitzung endgültig löschen?',
-      'dialog.close': 'Schließen',
-      'dialog.loading': 'Es wird geprüft, was gelöscht würde…',
-      'dialog.intro': 'Du bist dabei, „{title}“ endgültig zu löschen.',
-      'dialog.subOne': 'Damit wird auch 1 Untersitzung gelöscht.',
-      'dialog.subMany': 'Damit werden auch {count} Untersitzungen gelöscht.',
-      'dialog.more': '…und {count} weitere',
-      'dialog.irreversible': 'Das lässt sich nicht rückgängig machen. Dateien, die diese Sitzungen im Workspace erstellt haben, bleiben unberührt.',
-      'dialog.active': 'In {count} dieser Sitzungen läuft noch Arbeit. Sie wird zuerst gestoppt.',
+      'row.delete': 'EndgÃ¼ltig lÃ¶schenâ€¦',
+      'menu.open': 'Ã–ffnen',
+      'menu.delete': 'EndgÃ¼ltig lÃ¶schenâ€¦',
+      'dialog.title': 'Sitzung endgÃ¼ltig lÃ¶schen?',
+      'dialog.close': 'SchlieÃŸen',
+      'dialog.loading': 'Es wird geprÃ¼ft, was gelÃ¶scht wÃ¼rdeâ€¦',
+      'dialog.intro': 'Du bist dabei, â€ž{title}â€œ endgÃ¼ltig zu lÃ¶schen.',
+      'dialog.subOne': 'Damit wird auch 1 Untersitzung gelÃ¶scht.',
+      'dialog.subMany': 'Damit werden auch {count} Untersitzungen gelÃ¶scht.',
+      'dialog.more': 'â€¦und {count} weitere',
+      'dialog.irreversible': 'Das lÃ¤sst sich nicht rÃ¼ckgÃ¤ngig machen. Dateien, die diese Sitzungen im Workspace erstellt haben, bleiben unberÃ¼hrt.',
+      'dialog.active': 'In {count} dieser Sitzungen lÃ¤uft noch Arbeit. Sie wird zuerst gestoppt.',
       'dialog.cancel': 'Abbrechen',
-      'dialog.confirm': 'Endgültig löschen',
-      'dialog.confirmStop': 'Stoppen und löschen',
-      'dialog.deleting': 'Wird gelöscht…',
-      'dialog.done': '{count} Sitzung(en) gelöscht.',
+      'dialog.confirm': 'EndgÃ¼ltig lÃ¶schen',
+      'dialog.confirmStop': 'Stoppen und lÃ¶schen',
+      'dialog.deleting': 'Wird gelÃ¶schtâ€¦',
+      'dialog.done': '{count} Sitzung(en) gelÃ¶scht.',
       'dialog.ok': 'Fertig',
       'error.plan': 'Die Sitzungsdetails konnten nicht gelesen werden: {message}',
-      'error.generic': 'Löschen fehlgeschlagen: {message}',
-      'error.partial': '{done} gelöscht, aber {failed} konnten nicht entfernt werden ({message}). Bitte erneut versuchen.',
+      'error.generic': 'LÃ¶schen fehlgeschlagen: {message}',
+      'error.partial': '{done} gelÃ¶scht, aber {failed} konnten nicht entfernt werden ({message}). Bitte erneut versuchen.',
       'error.stillActive': 'Laufende Arbeit konnte nicht gestoppt werden. Stoppe sie in der Sitzung und versuche es erneut.',
-      'error.unreachable': 'Der Löschdienst ist nicht erreichbar. Ist das Plugin auf dem Host geladen?',
+      'error.unreachable': 'Der LÃ¶schdienst ist nicht erreichbar. Ist das Plugin auf dem Host geladen?',
     }
     const zh = {
-      panel: '会话树',
-      'page.title': '工作区与会话',
-      'page.hint': '右键点击会话即可永久删除。',
-      'search.placeholder': '筛选会话…',
-      'state.loading': '正在加载会话…',
-      'state.noWorkspaces': '还没有工作区。',
-      'state.noSessions': '此工作区中没有会话。',
-      'state.noMatches': '没有符合筛选条件的会话。',
-      'workspace.count': '{count} 个会话',
-      'archived.heading': '已归档（{count}）',
-      'row.running': '运行中',
-      'row.pinned': '已置顶',
-      'row.sub': '{count} 个子会话',
-      'row.expand': '展开',
-      'row.collapse': '折叠',
-      'row.delete': '永久删除…',
-      'menu.open': '打开',
-      'menu.delete': '永久删除…',
-      'dialog.title': '永久删除会话？',
-      'dialog.close': '关闭',
-      'dialog.loading': '正在检查将被删除的内容…',
-      'dialog.intro': '你即将永久删除“{title}”。',
-      'dialog.subOne': '同时会删除 1 个子会话。',
-      'dialog.subMany': '同时会删除 {count} 个子会话。',
-      'dialog.more': '…以及另外 {count} 个',
-      'dialog.irreversible': '此操作无法撤销。这些会话在工作区中创建的文件不会被改动。',
-      'dialog.active': '其中 {count} 个会话仍在运行，将先被停止。',
-      'dialog.cancel': '取消',
-      'dialog.confirm': '永久删除',
-      'dialog.confirmStop': '停止并删除',
-      'dialog.deleting': '正在删除…',
-      'dialog.done': '已删除 {count} 个会话。',
-      'dialog.ok': '完成',
-      'error.plan': '无法读取会话详情：{message}',
-      'error.generic': '删除失败：{message}',
-      'error.partial': '已删除 {done}，但有 {failed} 个无法移除（{message}）。请重试。',
-      'error.stillActive': '无法停止正在运行的工作。请在会话中停止后重试。',
-      'error.unreachable': '无法连接删除服务。插件是否已在主机上加载？',
+      panel: 'ä¼šè¯æ ‘',
+      'page.title': 'å·¥ä½œåŒºä¸Žä¼šè¯',
+      'page.hint': 'å³é”®ç‚¹å‡»ä¼šè¯å³å¯æ°¸ä¹…åˆ é™¤ã€‚',
+      'search.placeholder': 'ç­›é€‰ä¼šè¯â€¦',
+      'state.loading': 'æ­£åœ¨åŠ è½½ä¼šè¯â€¦',
+      'state.noWorkspaces': 'è¿˜æ²¡æœ‰å·¥ä½œåŒºã€‚',
+      'state.noSessions': 'æ­¤å·¥ä½œåŒºä¸­æ²¡æœ‰ä¼šè¯ã€‚',
+      'state.noMatches': 'æ²¡æœ‰ç¬¦åˆç­›é€‰æ¡ä»¶çš„ä¼šè¯ã€‚',
+      'workspace.count': '{count} ä¸ªä¼šè¯',
+      'archived.heading': 'å·²å½’æ¡£ï¼ˆ{count}ï¼‰',
+      'row.running': 'è¿è¡Œä¸­',
+      'row.pinned': 'å·²ç½®é¡¶',
+      'row.sub': '{count} ä¸ªå­ä¼šè¯',
+      'row.expand': 'å±•å¼€',
+      'row.collapse': 'æŠ˜å ',
+      'row.delete': 'æ°¸ä¹…åˆ é™¤â€¦',
+      'menu.open': 'æ‰“å¼€',
+      'menu.delete': 'æ°¸ä¹…åˆ é™¤â€¦',
+      'dialog.title': 'æ°¸ä¹…åˆ é™¤ä¼šè¯ï¼Ÿ',
+      'dialog.close': 'å…³é—­',
+      'dialog.loading': 'æ­£åœ¨æ£€æŸ¥å°†è¢«åˆ é™¤çš„å†…å®¹â€¦',
+      'dialog.intro': 'ä½ å³å°†æ°¸ä¹…åˆ é™¤â€œ{title}â€ã€‚',
+      'dialog.subOne': 'åŒæ—¶ä¼šåˆ é™¤ 1 ä¸ªå­ä¼šè¯ã€‚',
+      'dialog.subMany': 'åŒæ—¶ä¼šåˆ é™¤ {count} ä¸ªå­ä¼šè¯ã€‚',
+      'dialog.more': 'â€¦ä»¥åŠå¦å¤– {count} ä¸ª',
+      'dialog.irreversible': 'æ­¤æ“ä½œæ— æ³•æ’¤é”€ã€‚è¿™äº›ä¼šè¯åœ¨å·¥ä½œåŒºä¸­åˆ›å»ºçš„æ–‡ä»¶ä¸ä¼šè¢«æ”¹åŠ¨ã€‚',
+      'dialog.active': 'å…¶ä¸­ {count} ä¸ªä¼šè¯ä»åœ¨è¿è¡Œï¼Œå°†å…ˆè¢«åœæ­¢ã€‚',
+      'dialog.cancel': 'å–æ¶ˆ',
+      'dialog.confirm': 'æ°¸ä¹…åˆ é™¤',
+      'dialog.confirmStop': 'åœæ­¢å¹¶åˆ é™¤',
+      'dialog.deleting': 'æ­£åœ¨åˆ é™¤â€¦',
+      'dialog.done': 'å·²åˆ é™¤ {count} ä¸ªä¼šè¯ã€‚',
+      'dialog.ok': 'å®Œæˆ',
+      'error.plan': 'æ— æ³•è¯»å–ä¼šè¯è¯¦æƒ…ï¼š{message}',
+      'error.generic': 'åˆ é™¤å¤±è´¥ï¼š{message}',
+      'error.partial': 'å·²åˆ é™¤ {done}ï¼Œä½†æœ‰ {failed} ä¸ªæ— æ³•ç§»é™¤ï¼ˆ{message}ï¼‰ã€‚è¯·é‡è¯•ã€‚',
+      'error.stillActive': 'æ— æ³•åœæ­¢æ­£åœ¨è¿è¡Œçš„å·¥ä½œã€‚è¯·åœ¨ä¼šè¯ä¸­åœæ­¢åŽé‡è¯•ã€‚',
+      'error.unreachable': 'æ— æ³•è¿žæŽ¥åˆ é™¤æœåŠ¡ã€‚æ’ä»¶æ˜¯å¦å·²åœ¨ä¸»æœºä¸ŠåŠ è½½ï¼Ÿ',
     }
 
     let t = (key) => key // replaced by ctx.locale.bind in apply()
 
-    // ───────────────────────────── styles ─────────────────────────────
+    // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ styles â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     const CSS = `
 .st-root{box-sizing:border-box;height:100%;overflow:auto;padding:20px 24px 40px;color:var(--dsw-alias-label-primary)}
 .st-inner{max-width:860px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
@@ -205,9 +205,9 @@ window.__ModuleLoader__.load({
 .st-btn[data-danger="true"]:hover:not(:disabled){filter:brightness(1.08);background:var(--dsw-alias-state-error-primary)}
 `
 
-    // ───────────────────────────── tree model (pure) ─────────────────────────────
+    // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ tree model (pure) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     /**
-     * Workspaces → top-level sessions → sub-sessions, from the two GUI snapshots.
+     * Workspaces â†’ top-level sessions â†’ sub-sessions, from the two GUI snapshots.
      * With a filter, a session is kept when it matches (then all its sub-sessions stay) or when
      * a descendant matches (then only the matching branch stays).
      */
@@ -272,7 +272,7 @@ window.__ModuleLoader__.load({
       return result
     }
 
-    // ───────────────────────────── persisted UI state ─────────────────────────────
+    // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ persisted UI state â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     const ui = (() => {
       let state = { closedWorkspaces: [], openSessions: [], openArchived: [] }
       try {
@@ -298,7 +298,7 @@ window.__ModuleLoader__.load({
       }
     })()
 
-    // ───────────────────────────── delete controller ─────────────────────────────
+    // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ delete controller â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     let titleLookup = () => null
     /** Whether any of `ids` is shown in the main view, and which workspace owns them (set in apply). */
     let inspectView = () => ({ open: false, workspaceId: null })
@@ -464,7 +464,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    // ───────────────────────────── shipped-menu entry ─────────────────────────────
+    // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ shipped-menu entry â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     function DeleteMenuItem({ sessionId, displayTitle, useMenuOpenState }) {
       const [, setMenuOpen] = useMenuOpenState()
       return h(
@@ -483,7 +483,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    // ───────────────────────────── tree page ─────────────────────────────
+    // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ tree page â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     const Chevron = (open) => h(
       'span',
       { className: 'st-chev', 'data-open': open ? 'true' : 'false', 'aria-hidden': 'true' },
@@ -586,7 +586,7 @@ window.__ModuleLoader__.load({
             : h('span', { className: 'st-chev', 'aria-hidden': 'true' }),
           h('span', { className: 'st-dot', 'data-running': node.running ? 'true' : 'false', title: node.running ? t('row.running') : undefined }),
           h('span', { className: 'st-rowname', title: node.title }, node.title),
-          node.pinned ? h('span', { className: 'st-pin', title: t('row.pinned') }, '★') : null,
+          node.pinned ? h('span', { className: 'st-pin', title: t('row.pinned') }, 'â˜…') : null,
           node.descendants > 0
             ? h('span', { className: 'st-badge', title: t('row.sub', { count: node.descendants }) }, node.descendants)
             : null,
@@ -698,7 +698,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    // ───────────────────────────── registration ─────────────────────────────
+    // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ registration â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     return {
       inject: ['slots', 'locale', 'sessions', 'workspaces', 'uiWorkspace'],
       apply(ctx) {
@@ -749,8 +749,8 @@ window.__ModuleLoader__.load({
           DeleteDialog,
         ))
       },
-      /** Test hook: the pure tree builder. */
-      __test: { buildTree },
+      /** Test hook: the pure tree builder and the string tables. */
+      __test: { buildTree, dictionaries: { en, de, zh } },
     }
   },
 })

@@ -1,12 +1,15 @@
-import assert from 'node:assert/strict'
+﻿import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { before, describe, it } from 'node:test'
 import vm from 'node:vm'
 
 let buildTree
+let dictionaries
+let clientSource
 
 before(async () => {
   const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
+  clientSource = source
   let definition
   const storage = new Map()
   const sandbox = {
@@ -21,6 +24,7 @@ before(async () => {
   // The builder runs in a vm realm, so its arrays have a foreign prototype; a JSON round trip
   // hands the assertions plain same-realm values.
   buildTree = (input) => JSON.parse(JSON.stringify(module.__test.buildTree(input)))
+  dictionaries = JSON.parse(JSON.stringify(module.__test.dictionaries))
 })
 
 const row = (id, extra = {}) => ({ id, displayTitle: id, running: false, blank: false, updatedAt: 0, ...extra })
@@ -104,5 +108,41 @@ describe('buildTree', () => {
   it('handles empty input', () => {
     assert.deepEqual(buildTree({ workspaces: { items: [] }, sessions: { byId: {} } }), [])
     assert.deepEqual(buildTree({}), [])
+  })
+})
+
+describe('string tables', () => {
+  const keysOf = (table) => Object.keys(table).sort()
+  const placeholders = (text) => [...String(text).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort()
+
+  it('en, de and zh define exactly the same keys', () => {
+    assert.deepEqual(keysOf(dictionaries.de), keysOf(dictionaries.en))
+    assert.deepEqual(keysOf(dictionaries.zh), keysOf(dictionaries.en))
+  })
+
+  it('no string is empty, and every language uses the same {placeholders} as English', () => {
+    for (const [lang, table] of Object.entries(dictionaries)) {
+      for (const [key, text] of Object.entries(table)) {
+        assert.ok(typeof text === 'string' && text.trim() !== '', `${lang}.${key} is empty`)
+        assert.deepEqual(placeholders(text), placeholders(dictionaries.en[key]), `${lang}.${key} placeholders differ from en`)
+      }
+    }
+  })
+
+  it('every key the code looks up exists, and no key is dead', () => {
+    const used = new Set([...clientSource.matchAll(/\bt\('([\w.]+)'/g)].map((m) => m[1]))
+    const defined = new Set(Object.keys(dictionaries.en))
+    assert.deepEqual([...used].filter((k) => !defined.has(k)), [], 'looked up but not defined')
+    assert.deepEqual([...defined].filter((k) => !used.has(k)), [], 'defined but never looked up')
+  })
+
+  it('the placeholders a call passes are the ones the string declares', () => {
+    // t('key', { a, b }) - compare the object's property names with {a} {b} in the English text.
+    const calls = [...clientSource.matchAll(/\bt\('([\w.]+)',\s*\{([^}]*)\}/g)]
+    assert.ok(calls.length > 5, 'expected several parameterised lookups')
+    for (const [, key, args] of calls) {
+      const passed = [...args.matchAll(/(?:^|,)\s*(\w+)\s*(?::|,|$)/g)].map((m) => m[1]).sort()
+      assert.deepEqual(passed, placeholders(dictionaries.en[key]), `t('${key}') passes ${passed} but the string declares ${placeholders(dictionaries.en[key])}`)
+    }
   })
 })

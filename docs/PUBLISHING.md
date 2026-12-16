@@ -5,7 +5,7 @@ pushing, and tagging need your GitHub account** and are left to you.
 
 ## 1. Before you push
 
-- [ ] `npm test` is green (33 tests).
+- [ ] `npm test` is green (37 tests).
 - [ ] `npm pack --dry-run` lists the runtime files, locale, icon, README, LICENSE and `docs/` (screenshots included) and
       none of `STATE.md`, `FINDINGS.md`, `test/` (see `files` in `package.json`).
       Inside the DSH sandbox npm cannot write its global cache; use `--cache <temp dir>`.
