@@ -14,6 +14,8 @@ import path from 'node:path'
 import { createApi, DELETE_ROUTE, PLAN_ROUTE } from './api.js'
 import { createSessionStore } from './delete-core.js'
 
+const SWEEP_DELAY_MS = 20_000
+
 /** `ctx.get` refuses services a fiber did not inject; a missing optional service is not an error. */
 function optionalService(ctx, name) {
   try {
@@ -48,5 +50,15 @@ export function apply(ctx) {
       () => webServer.register({ kind: 'exact', path: DELETE_ROUTE, handler: api.deleteHandler }),
       'session-tree: delete route',
     )
+
+    // Once the host has settled, forget archive / pin entries of sessions that exist nowhere any more
+    // (the hidden leftovers of earlier deletes, after a restart has cleared the host's memory).
+    scope.effect(() => {
+      const timer = setTimeout(() => {
+        api.sweepDangling().catch((error) => scope.logger?.warn?.('session-tree: startup sweep failed: %s', error))
+      }, SWEEP_DELAY_MS)
+      timer.unref?.()
+      return () => clearTimeout(timer)
+    }, 'session-tree: startup sweep')
   })
 }

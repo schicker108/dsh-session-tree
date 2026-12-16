@@ -17,6 +17,10 @@ let events
 let activity // sessionId -> activity array
 let registry
 let connection
+let known
+let knownError
+let archivedIds
+let pinnedIds
 
 const exists = async (p) => {
   try {
@@ -86,6 +90,10 @@ beforeEach(async () => {
   events = []
   activity = new Map()
   connection = undefined
+  known = new Set()
+  knownError = false
+  archivedIds = []
+  pinnedIds = []
   registry = {
     list: () => [{ detachSession: async (id) => events.push(['detach', id]) }, { detachSession: async (id) => events.push(['detach2', id]) }],
     unpinSession: async (id) => events.push(['unpin', id]),
@@ -94,6 +102,10 @@ beforeEach(async () => {
     stopSessionActivity: async (id) => events.push(['stop', id]),
     replaceHeaderIndex: async () => events.push(['reindex']),
     listStoredHeaders: async () => [],
+    // What the host still lists after the files are gone (in-memory leftovers).
+    sessionKnown: async (id) => { if (knownError) throw new Error('storage fault'); return known.has(id) },
+    archivedSessionIds: archivedIds,
+    pinnedSessionIds: pinnedIds,
   }
 })
 
@@ -152,7 +164,8 @@ describe('delete', () => {
         assert.equal(events.some(([name, who]) => name === tag && who === id), true, `${tag} ${id}`)
       }
     }
-    assert.equal(events.at(-1)[0], 'reindex', 'header index refreshed last')
+    assert.equal(events[0][0], 'reindex', 'header index refreshed first, so the "still listed?" check sees fresh data')
+    assert.deepEqual(res.json.registry.hidden, [], 'nothing was left over in the host, so nothing needs hiding')
     assert.equal(events.some(([name]) => name === 'archive'), false, 'idle sessions are not archived first')
   })
 
@@ -247,6 +260,79 @@ describe('delete', () => {
   })
 })
 
+describe('leftovers in the host', () => {
+  it('hides a top-level session the host still lists by archiving it, and says so', async () => {
+    await seed(top(300))
+    known.add(top(300))
+    const res = await run(makeApi(), { body: { sessionId: top(300) } })
+    assert.equal(res.code, 200)
+    assert.deepEqual(res.json.registry.hidden, [top(300)])
+    assert.deepEqual(events.find(([name]) => name === 'archive'), ['archive', top(300), { stopActivity: true }])
+    assert.equal(events.some(([name]) => name === 'unarchive'), false, 'a leftover must stay archived, not be un-archived')
+    const names = events.map(([name]) => name)
+    assert.ok(names.indexOf('reindex') < names.indexOf('archive'), 'the index is refreshed before the check')
+    assert.equal(await store.folderOf(top(300)), null, 'the files are gone regardless')
+  })
+
+  it('cleans up normally when the host no longer lists it', async () => {
+    await seed(top(310))
+    const res = await run(makeApi(), { body: { sessionId: top(310) } })
+    assert.deepEqual(res.json.registry.hidden, [])
+    assert.equal(events.some(([name, id]) => name === 'unarchive' && id === top(310)), true)
+    assert.equal(events.some(([name]) => name === 'archive'), false)
+  })
+
+  it('never archives sub-sessions: they are not shown in the sidebar and are not registry members', async () => {
+    await seed(top(320), [U(321)])
+    await seed(U(321))
+    known.add(top(320))
+    known.add(U(321))
+    const res = await run(makeApi(), { body: { sessionId: top(320) } })
+    assert.deepEqual(res.json.registry.hidden, [top(320)])
+    assert.equal(events.some(([name, id]) => name === 'archive' && id === U(321)), false)
+    assert.equal(events.some(([name, id]) => name === 'unarchive' && id === U(321)), true)
+  })
+
+  it('treats a failing "still listed?" check as "not listed" when deleting', async () => {
+    await seed(top(330))
+    knownError = true
+    const res = await run(makeApi(), { body: { sessionId: top(330) } })
+    assert.equal(res.code, 200)
+    assert.deepEqual(res.json.registry.hidden, [])
+    assert.equal(events.some(([name, id]) => name === 'unarchive' && id === top(330)), true)
+  })
+})
+
+describe('startup sweep', () => {
+  it('drops archive / pin entries of sessions that exist nowhere, and keeps everything else', async () => {
+    await seed(top(400)) // archived and still on disk -> keep
+    archivedIds.push(top(400), top(401), top(402)) // 401 gone, 402 gone but the host still lists it -> keep
+    pinnedIds.push(top(403)) // gone -> drop
+    known.add(top(402))
+    const cleaned = await makeApi().sweepDangling()
+    assert.deepEqual(cleaned.sort(), [top(401), top(403)].sort())
+    for (const id of [top(401), top(403)]) {
+      assert.equal(events.some(([name, who]) => name === 'unarchive' && who === id), true, `unarchive ${id}`)
+      assert.equal(events.some(([name, who]) => name === 'unpin' && who === id), true, `unpin ${id}`)
+    }
+    for (const id of [top(400), top(402)]) {
+      assert.equal(events.some(([, who]) => who === id), false, `${id} must be left alone`)
+    }
+  })
+
+  it('never drops an entry when the host cannot tell whether the session exists', async () => {
+    archivedIds.push(top(410))
+    knownError = true
+    assert.deepEqual(await makeApi().sweepDangling(), [])
+    assert.deepEqual(events, [])
+  })
+
+  it('ignores entries that are not session ids and works without a registry', async () => {
+    archivedIds.push('../../etc', 'nonsense')
+    assert.deepEqual(await makeApi().sweepDangling(), [])
+    assert.deepEqual(await makeApi({ withRegistry: false }).sweepDangling(), [])
+  })
+})
 describe('plan', () => {
   it('describes the subtree with activity and refuses other methods', async () => {
     await seed(top(90), [U(91)])

@@ -149,19 +149,10 @@ export function createApi({ store, getRegistry, activityOf, getConnection = () =
   async function cleanRegistry(removedIds) {
     const registry = getRegistry()
     const detached = []
-    if (!registry) return { detached, error: 'workspace registry unavailable' }
-    for (const id of removedIds) {
-      try {
-        for (const entity of registry.list?.() ?? []) {
-          if (typeof entity.detachSession === 'function') await entity.detachSession(id)
-        }
-        await registry.unpinSession?.(id)
-        await registry.unarchiveSession?.(id)
-        detached.push(id)
-      } catch (error) {
-        warn('session-tree: registry cleanup for %s failed: %s', id, error)
-      }
-    }
+    const hidden = []
+    if (!registry) return { detached, hidden, error: 'workspace registry unavailable' }
+    // Refresh first: the "is it still listed?" check below reads this index, and it would still
+    // contain the headers of the sessions we just removed.
     try {
       if (typeof registry.replaceHeaderIndex === 'function' && typeof registry.listStoredHeaders === 'function') {
         await registry.replaceHeaderIndex(await registry.listStoredHeaders())
@@ -169,7 +160,69 @@ export function createApi({ store, getRegistry, activityOf, getConnection = () =
     } catch (error) {
       warn('session-tree: header index refresh failed: %s', error)
     }
-    return { detached }
+    for (const id of removedIds) {
+      try {
+        for (const entity of registry.list?.() ?? []) {
+          if (typeof entity.detachSession === 'function') await entity.detachSession(id)
+        }
+        await registry.unpinSession?.(id)
+        // The host keeps sessions that were created or opened during THIS run in memory and keeps
+        // listing them after their files are gone ("Ungrouped" ghosts). It has no way to forget one,
+        // but it hides archived sessions - so a leftover top-level session is archived instead of
+        // un-archived. The startup sweep removes that entry once the host has restarted.
+        if (id.startsWith('session-') && (await isStillListed(registry, id))) {
+          await registry.archiveSession?.(id, { stopActivity: true })
+          hidden.push(id)
+        } else {
+          await registry.unarchiveSession?.(id)
+        }
+        detached.push(id)
+      } catch (error) {
+        warn('session-tree: registry cleanup for %s failed: %s', id, error)
+      }
+    }
+    return { detached, hidden }
+  }
+
+  /**
+   * Whether the host still lists this session although its files are gone.
+   * @param fallback answer when the host cannot tell: the delete path says "no" (clean up as before),
+   *   the sweep says "yes" (never drop an entry on a guess).
+   */
+  async function isStillListed(registry, id, fallback = false) {
+    if (typeof registry.sessionKnown !== 'function') return fallback
+    try {
+      return (await registry.sessionKnown(id)) === true
+    } catch (error) {
+      warn('session-tree: could not tell whether %s is still listed: %s', id, error)
+      return fallback
+    }
+  }
+
+  /**
+   * Drop archived / pinned entries of sessions that no longer exist anywhere: not on disk and not
+   * listed by the host. Runs once after startup, when the host's in-memory leftovers are gone.
+   * @returns the ids that were cleaned up.
+   */
+  async function sweepDangling() {
+    const registry = getRegistry()
+    const cleaned = []
+    if (!registry) return cleaned
+    const ids = new Set([...(registry.archivedSessionIds ?? []), ...(registry.pinnedSessionIds ?? [])])
+    for (const id of ids) {
+      try {
+        if (!isSessionId(id)) continue
+        if ((await store.folderOf(id)) !== null) continue // still on disk
+        if (await isStillListed(registry, id, true)) continue // the host still has it (or cannot tell)
+        await registry.unpinSession?.(id)
+        await registry.unarchiveSession?.(id)
+        cleaned.push(id)
+      } catch (error) {
+        warn('session-tree: sweep of %s failed: %s', id, error)
+      }
+    }
+    if (cleaned.length > 0) info('session-tree: removed %d dangling archive/pin entries', cleaned.length)
+    return cleaned
   }
 
   /** Stop running work for a subtree and wait until it is really idle. */
@@ -256,5 +309,5 @@ export function createApi({ store, getRegistry, activityOf, getConnection = () =
     })
   }
 
-  return { planHandler, deleteHandler }
+  return { planHandler, deleteHandler, sweepDangling }
 }
