@@ -697,13 +697,19 @@ window.__ModuleLoader__.load({
         window.addEventListener('resize', onClose)
         // No scroll listener on purpose: the host's own sidebar scroll area fires scroll events by itself
         // whenever its live footer re-lays-out, which used to close this menu while it was being used.
-        const first = ref.current && ref.current.querySelector('button')
+        const node = ref.current
+        const previous = document.activeElement // the row the menu was opened from
+        const first = node && node.querySelector('button')
         if (first) first.focus()
         return () => {
           document.removeEventListener('mousedown', away, true)
           document.removeEventListener('keydown', key, true)
           window.removeEventListener('blur', onClose)
           window.removeEventListener('resize', onClose)
+          // Give focus back to the row, unless the user already moved it somewhere on purpose. A dialog that opens
+          // right after (Delete…) then remembers the row too, and returns to it when it closes.
+          const now = document.activeElement
+          if (previous && previous.isConnected && typeof previous.focus === 'function' && (!now || now === document.body || (node && node.contains(now)))) previous.focus()
         }
       }, [onClose])
       const onKeyDown = (event) => {
@@ -1280,7 +1286,7 @@ window.__ModuleLoader__.load({
         })
       },
       /** Test hook: the pure tree builder and the string tables. */
-      __test: { buildTree, dictionaries: { en, de, zh } },
+      __test: { buildTree, dictionaries: { en, de, zh }, SidebarBrowser, host },
     }
   },
 })

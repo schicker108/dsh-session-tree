@@ -21,9 +21,9 @@
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
-  "files": ["index.js", "api.js", "delete-core.js", "client.js", "cordis.patch.yml", "locale/*.json", "icon.svg", "docs", "README.md", "LICENSE"],
+  "files": ["index.js", "api.js", "delete-core.js", "client.js", "cordis.patch.yml", "locale/*.json", "icon.svg", "scripts/doctor.js", "docs", "README.md", "LICENSE"],
   "scripts": {
-    "test": "node test/delete-core.test.js && node test/api.test.js && node test/tree-model.test.js && node test/encoding.test.js && node test/package.test.js && node test/host-smoke.test.js"
+    "test": "node test/delete-core.test.js && node test/api.test.js && node test/tree-model.test.js && node test/encoding.test.js && node test/package.test.js && node test/host-smoke.test.js && node test/client-render.test.js"
   },
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },

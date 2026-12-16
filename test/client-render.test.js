@@ -1,0 +1,133 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { before, beforeEach, describe, it } from 'node:test'
+import vm from 'node:vm'
+
+/**
+ * A tiny headless renderer: elements become plain { type, props } objects, function components are called
+ * directly, and hooks are reduced to what a single render needs. Enough to see WHAT the sidebar would show
+ * for a given workspace / session state - e.g. on a brand-new DSH - without a browser.
+ */
+const Component = class {}
+const React = {
+  Component,
+  createElement: (type, props, ...children) => ({ type, props: { ...(props || {}), children: children.flat(Infinity) } }),
+  useState: (initial) => [typeof initial === 'function' ? initial() : initial, () => {}],
+  useMemo: (fn) => fn(),
+  useCallback: (fn) => fn,
+  useRef: (initial = null) => ({ current: initial }),
+  useEffect: () => {},
+  useSyncExternalStore: (subscribe, getSnapshot) => getSnapshot(),
+}
+const ReactDOM = { createPortal: (child) => child }
+
+const render = (node) => {
+  if (node === null || node === undefined || typeof node === 'boolean') return null
+  if (Array.isArray(node)) return node.map(render)
+  if (typeof node !== 'object') return node
+  if (typeof node.type === 'function') return render(node.type(node.props))
+  return { tag: node.type, props: node.props, kids: (node.props.children || []).map(render) }
+}
+const flatten = (rendered) => (Array.isArray(rendered) ? rendered.flatMap(flatten) : rendered === null ? [] : [rendered])
+const walk = (rendered, visit) => {
+  for (const item of flatten(rendered)) {
+    if (typeof item !== 'object') continue
+    visit(item)
+    walk(item.kids, visit)
+  }
+}
+const text = (rendered) => flatten(rendered).map((item) => (typeof item === 'object' ? text(item.kids) : String(item))).join(' ').replace(/\s+/g, ' ').trim()
+const find = (rendered, predicate) => { const hits = []; walk(rendered, (n) => { if (predicate(n)) hits.push(n) }); return hits }
+
+const store = (value) => ({ getSnapshot: () => value, subscribe: () => () => {} })
+const workspace = (id, title, sessionIds) => ({ workspaceId: id, title, path: `/p/${title}`, sessionIds })
+const row = (id, extra = {}) => ({ id, displayTitle: id, running: false, blank: false, updatedAt: 0, retainedBy: { mainView: 0 }, ...extra })
+
+let SidebarBrowser
+let host
+
+before(async () => {
+  const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
+  let definition
+  const storage = new Map()
+  vm.runInNewContext(source, {
+    window: {
+      __ModuleLoader__: { load: (def) => { definition = def } },
+      localStorage: { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v) },
+    },
+    document: { createElement: () => ({}), head: { appendChild() {} } },
+    navigator: {},
+  })
+  const mod = definition.factory((name) => (name === 'react' ? React : name === 'react-dom' ? ReactDOM : {}))
+  SidebarBrowser = mod.__test.SidebarBrowser
+  host = mod.__test.host
+})
+
+const show = ({ workspaces, sessions, wide = true }) => {
+  host.workspaces = { list: store({ items: workspaces.items, archivedSessionIds: [], pinnedSessionIds: [], phase: workspaces.phase ?? 'ready', state: 'idle', error: null }), archiveSession: async () => {} }
+  host.sessions = { list: store({ ids: Object.keys(sessions.byId ?? {}), byId: sessions.byId ?? {}, phase: sessions.phase ?? 'ready', projectionsBySession: {} }) }
+  return render(SidebarBrowser({ wide, expandSidebar: () => {} }))
+}
+
+describe('the sidebar on a brand-new DSH', () => {
+  it('with no workspace yet: says so and offers the Classic list, where a workspace is added', () => {
+    const out = show({ workspaces: { items: [] }, sessions: { byId: {} } })
+    assert.match(text(out), /state\.noWorkspaces/)
+    const buttons = find(out, (n) => n.tag === 'button' && /state\.openClassic/.test(text(n.kids)))
+    assert.equal(buttons.length, 1, 'one button that leads to the classic list')
+    assert.equal(typeof buttons[0].props.onClick, 'function')
+    assert.equal(find(out, (n) => n.tag === 'button' && n.props.className === 'st-wshead').length, 0, 'no workspace rows')
+  })
+
+  it('while the host is still loading: shows the loading note, not "no workspaces"', () => {
+    const out = show({ workspaces: { items: [], phase: 'pending' }, sessions: { byId: {}, phase: 'pending' } })
+    assert.match(text(out), /state\.loading/)
+    assert.doesNotMatch(text(out), /state\.noWorkspaces/)
+  })
+
+  it('a workspace with no session yet shows its header and an empty note', () => {
+    const out = show({ workspaces: { items: [workspace('w1', 'first', [])] }, sessions: { byId: {} } })
+    assert.equal(find(out, (n) => n.props.className === 'st-wshead').length, 1)
+    assert.match(text(out), /state\.noSessions/)
+  })
+
+  it('the first session shows up under its workspace, and a workspace added later appears with no code change', () => {
+    const one = show({ workspaces: { items: [workspace('w1', 'first', ['session-a'])] }, sessions: { byId: { 'session-a': row('session-a') } } })
+    assert.equal(find(one, (n) => n.props.className === 'st-row').length, 1)
+    const two = show({
+      workspaces: { items: [workspace('w1', 'first', ['session-a']), workspace('w2', 'second', ['session-b'])] },
+      sessions: { byId: { 'session-a': row('session-a'), 'session-b': row('session-b') } },
+    })
+    assert.equal(find(two, (n) => n.props.className === 'st-wshead').length, 2)
+    assert.equal(find(two, (n) => n.props.className === 'st-row').length, 2)
+  })
+
+  it('nests a sub-session under its parent and busy work shows a spinner, idle work the plain dot', () => {
+    const out = show({
+      workspaces: { items: [workspace('w1', 'first', ['session-a', 'session-b'])] },
+      sessions: {
+        byId: {
+          'session-a': row('session-a', { running: true }),
+          'session-b': row('session-b'),
+          'kid-1': row('kid-1', { parentId: 'session-b', running: true, origin: 'subagent' }),
+        },
+      },
+    })
+    const rows = find(out, (n) => n.props.className === 'st-row')
+    assert.equal(rows.length, 2, 'the collapsed sub-session is not rendered as its own row')
+    const spinner = (r) => find(r, (n) => n.props.className === 'st-spin').length
+    const dot = (r) => find(r, (n) => n.props.className === 'st-dot').length
+    assert.equal(spinner(rows[0]), 1, 'session-a is working')
+    assert.equal(spinner(rows[1]), 1, 'session-b is collapsed and something inside it is working')
+    assert.equal(dot(rows[0]) + dot(rows[1]), 0)
+    const done = show({ workspaces: { items: [workspace('w1', 'first', ['session-a'])] }, sessions: { byId: { 'session-a': row('session-a') } } })
+    assert.equal(find(done, (n) => n.props.className === 'st-spin').length, 0)
+    assert.equal(find(done, (n) => n.props.className === 'st-dot').length, 1, 'plain dot once the work is over')
+  })
+
+  it('in the collapsed (rail) sidebar it renders one expand icon and nothing else', () => {
+    const out = show({ workspaces: { items: [workspace('w1', 'first', [])] }, sessions: { byId: {} }, wide: false })
+    assert.equal(find(out, (n) => n.props.className === 'st-rail').length, 1)
+    assert.equal(find(out, (n) => n.props.className === 'st-wshead').length, 0)
+  })
+})

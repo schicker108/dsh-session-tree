@@ -89,6 +89,36 @@ describe('host entry as DSH loads it', () => {
     host.dispose()
   })
 
+  it('on a brand-new DSH (empty home, no sessions folder at all): plan answers, delete says unknown, sweep is a no-op', async () => {
+    const virgin = await mkdtemp(path.join(os.tmpdir(), 'session-tree-virgin-'))
+    const previous = process.env.DSH_HOME
+    process.env.DSH_HOME = virgin
+    try {
+      const host = fakeHost({ registry: { archivedSessionIds: [], pinnedSessionIds: [], list: () => [], sessionKnown: async () => false } })
+      apply(host.ctx)
+      const id = 'session-99999999-2222-4333-8444-555555555555'
+      const plan = host.routes.find((r) => r.path === '/session-tree/plan')
+      let res = response()
+      await plan.handler(request(`/session-tree/plan?sessionId=${id}`), res)
+      assert.equal(res.code, 200)
+      assert.equal(res.json.plan.sessions[0].hasFolder, false)
+      const del = host.routes.find((r) => r.path === '/session-tree/delete')
+      res = response()
+      const req = request('/session-tree/delete', 'POST')
+      req.headers['x-session-tree-intent'] = 'delete'
+      req.headers['content-type'] = 'application/json'
+      process.nextTick(() => { req.emit('data', Buffer.from(JSON.stringify({ sessionId: id }))); req.emit('end') })
+      await del.handler(req, res)
+      assert.equal(res.code, 404)
+      assert.equal(res.json.error, 'unknown session')
+      host.dispose()
+    } finally {
+      if (previous === undefined) delete process.env.DSH_HOME
+      else process.env.DSH_HOME = previous
+      await rm(virgin, { recursive: true, force: true })
+    }
+  })
+
   it('refuses the delete route for an unauthenticated-looking request without touching disk', async () => {
     const host = fakeHost()
     apply(host.ctx)

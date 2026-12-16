@@ -121,6 +121,26 @@ git+https://github.com/schicker108/dsh-session-tree.git
 or from a checkout: `plugin_manager` → `install_bundle` with `link:<path-to-checkout>` (how this machine runs it).
 Client-side change: hard-refresh the GUI (`Ctrl+Shift+R`) after installing or updating.
 
+**It is standalone.** The package has no dependencies of any kind — nothing to `npm install`, no lockfile, no build step,
+no external service, no network access, and nothing specific to the machine it was written on. The host half uses only
+Node built-ins; the browser half uses only the `react` and `react-dom` DSH already provides. A test enforces all of that
+(`test/package.test.js`), and the packed tarball was run from an empty folder with no `node_modules` above it.
+
+**On a brand-new DSH.** Install and refresh; that is all. With no workspace yet the sidebar says so and offers a button to
+the Classic list, where the first workspace is added; from then on it fills itself. Nothing is created on disk at install
+time, and no setting needs changing.
+
+**On a DSH that is already running, with sessions.** Install it from *Plugins* without restarting DSH (the host part
+hot-loads), then refresh the page once. Your existing workspaces, sessions and sub-sessions appear in the tree
+straight away. Nothing is migrated, rewritten or touched at install. The one thing that changes is what you see: the
+sidebar's Workspaces list is now the tree, and the **Classic list** button in its header puts the original back whenever you
+like. Sessions that are open or running keep running; deleting is the only action that removes anything, and only after
+a confirmation.
+
+To check a DSH before installing, `node scripts/doctor.js [dsh-home]` is read-only and reports whether the on-disk
+layout is the one this plugin knows (sessions folder, session cache, workspace registry). It exits non-zero only if the
+layout looks different; a fresh DSH with nothing in it passes.
+
 Revert: click **Classic list** in the sidebar header for the original list, or remove `@local/session-tree` in the plugin
 manager to drop the plugin entirely. Sessions are untouched either way.
 
@@ -148,7 +168,9 @@ where noted.
 
 | Check | Result |
 |---|---|
-| Unit tests (`npm test`) — file logic, HTTP rules, ghost hiding and startup sweep, tree building, string tables (same keys and `{placeholders}` in en / de / zh, no missing or dead key), no BOM or double-encoded text | 46 / 46 pass |
+| Unit tests (`npm test`) — file logic, HTTP rules, ghost hiding and startup sweep, tree building, string tables (same keys and `{placeholders}` in en / de / zh, no missing or dead key), no BOM or double-encoded text, standalone package rules, host entry as DSH loads it (incl. an empty home), headless sidebar rendering (empty DSH, loading, first session, sub-sessions, spinner, rail) | 66 / 66 pass |
+| The packed tarball, extracted into an empty folder with no `node_modules` above it: modules import, `doctor` passes on an empty and on a missing DSH home, plan / delete / sweep behave on an empty home, the first session can be deleted once it exists | yes |
+| Spinner while a session works, plain dot when it is done (watched live: spinner for ~5 s, then the dot) | yes |
 | **Sidebar tree** replaces the shipped list (all 3 workspaces, counts, nesting, time labels, 0 console errors) | yes |
 | Sidebar menus: session (Open, Pin, Archive, Copy ID, Delete), sub-session (Open, Copy ID), workspace (New session here, Copy path); menu stays open until you act | yes |
 | Pin / Unpin and Archive / Unarchive from the sidebar tree (★ and the *Archived* group follow; registry lists identical to before afterwards) | yes |
@@ -173,6 +195,8 @@ where noted.
 - Grandchildren (a sub-session that has sub-sessions of its own) on a live system: none exist on this machine. They
   are covered by unit tests, and the plan code is the same recursion that handled the child level live.
 - The case where *Stop and delete* cannot stop the work (unit-tested with fakes only).
+- A real install on a second, empty DSH. The empty-DSH behaviour is verified by tests, the packed tarball and a headless
+  render of the sidebar, but this machine has only one DSH and starting another was not part of the job.
 - The sidebar's error fallback (a render failure should show the reason and a *Classic list* button instead of a broken
   sidebar). It could not be provoked in the live app; the code path is a standard React error boundary.
 - The startup sweep after a real DSH restart (unit-tested; a restart would have ended the session this was built in).
