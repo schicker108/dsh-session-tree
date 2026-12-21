@@ -5,14 +5,16 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, before, beforeEach, describe, it } from 'node:test'
 
-import { createApi, DELETE_ROUTE, INTENT_HEADER, PLAN_ROUTE } from '../api.js'
+import { createApi, DELETE_ROUTE, INTENT_HEADER, LINK_INTENT_VALUE, LINK_ROUTE, LINKS_ROUTE, PLAN_ROUTE } from '../api.js'
 import { createSessionStore } from '../delete-core.js'
+import { createLinkStore } from '../links-core.js'
 
 const U = (n) => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`
 const top = (n) => `session-${U(n)}`
 
 let home
 let store
+let links
 let events
 let activity // sessionId -> activity array
 let registry
@@ -64,6 +66,7 @@ const makeRes = () => ({
 function makeApi({ withRegistry = true } = {}) {
   return createApi({
     store,
+    links,
     getRegistry: () => (withRegistry ? registry : undefined),
     activityOf: async (id) => {
       if (activity.get(id) instanceof Error) throw activity.get(id)
@@ -78,6 +81,7 @@ function makeApi({ withRegistry = true } = {}) {
 before(async () => {
   home = await mkdtemp(path.join(os.tmpdir(), 'session-tree-api-'))
   store = createSessionStore({ home })
+  links = createLinkStore({ home })
 })
 
 after(async () => {
@@ -87,6 +91,7 @@ after(async () => {
 beforeEach(async () => {
   await rm(path.join(home, 'sessions'), { recursive: true, force: true })
   await rm(path.join(home, 'storages'), { recursive: true, force: true })
+  await rm(links.file, { force: true })
   events = []
   activity = new Map()
   connection = undefined
@@ -349,5 +354,91 @@ describe('plan', () => {
     const post = makeRes()
     await api.planHandler(makeReq({ method: 'POST', url: PLAN_ROUTE }), post)
     assert.equal(post.code, 405)
+  })
+})
+
+describe('links', () => {
+  const getLinks = async (api) => {
+    const res = makeRes()
+    await api.linksHandler(makeReq({ method: 'GET', url: LINKS_ROUTE }), res)
+    return res
+  }
+  const addLink = async (api, body, headers = {}) => {
+    const res = makeRes()
+    const req = makeReq({ method: 'POST', url: LINK_ROUTE, body, headers: { [INTENT_HEADER]: LINK_INTENT_VALUE, ...headers } })
+    await api.linkHandler(req, res)
+    return res
+  }
+
+  it('GET starts empty and reflects a recorded link', async () => {
+    const api = makeApi()
+    assert.deepEqual((await getLinks(api)).json.links, {})
+    assert.equal((await addLink(api, { parentId: top(50), childId: top(51) })).code, 200)
+    assert.deepEqual((await getLinks(api)).json.links, { [top(51)]: top(50) })
+  })
+
+  it('link POST enforces method, intent header and content type, and touches no session file', async () => {
+    const api = makeApi()
+    const res = makeRes()
+    await api.linkHandler(makeReq({ method: 'GET', url: LINK_ROUTE }), res)
+    assert.equal(res.code, 405, 'GET is refused')
+    // A delete-intent header is not a link-intent header.
+    const wrongIntent = makeRes()
+    await api.linkHandler(makeReq({ method: 'POST', url: LINK_ROUTE, body: { parentId: top(60), childId: top(61) } }), wrongIntent)
+    assert.equal(wrongIntent.code, 403, 'needs the link intent')
+    const wrongType = await addLink(api, { parentId: top(60), childId: top(61) }, { 'content-type': 'text/plain' })
+    assert.equal(wrongType.code, 415)
+    const crossSite = await addLink(api, { parentId: top(60), childId: top(61) }, { 'sec-fetch-site': 'cross-site' })
+    assert.equal(crossSite.code, 403)
+  })
+
+  it('link POST rejects bad ids and cycles with 400', async () => {
+    const api = makeApi()
+    assert.equal((await addLink(api, { parentId: top(70), childId: 'nope' })).code, 400)
+    assert.equal((await addLink(api, { parentId: top(71), childId: top(71) })).code, 400, 'self-link')
+    await addLink(api, { parentId: top(72), childId: top(73) })
+    await addLink(api, { parentId: top(73), childId: top(74) })
+    assert.equal((await addLink(api, { parentId: top(74), childId: top(72) })).code, 400, 'cycle')
+  })
+
+  it('a refused link call leaves the map unchanged', async () => {
+    const api = makeApi()
+    await addLink(api, { parentId: top(80), childId: top(81) })
+    await addLink(api, { parentId: top(82), childId: top(81) }) // second parent -> refused
+    assert.deepEqual((await getLinks(api)).json.links, { [top(81)]: top(80) })
+  })
+
+  it('plan lists a linked sub-session inside the subtree', async () => {
+    await seed(top(300))
+    await seed(top(301))
+    await addLink(makeApi(), { parentId: top(300), childId: top(301) })
+    const res = makeRes()
+    await makeApi().planHandler(makeReq({ method: 'GET', url: `${PLAN_ROUTE}?sessionId=${top(300)}` }), res)
+    assert.deepEqual(res.json.plan.sessions.map((s) => s.id).sort(), [top(300), top(301)].sort())
+    assert.equal(res.json.plan.sessions.find((s) => s.id === top(301)).parentId, top(300))
+  })
+
+  it('delete takes a linked sub-session with it and forgets the link', async () => {
+    await seed(top(310))
+    await seed(top(311))
+    await addLink(makeApi(), { parentId: top(310), childId: top(311) })
+    const res = await run(makeApi(), { body: { sessionId: top(310) } })
+    assert.equal(res.code, 200)
+    assert.deepEqual(res.json.removed.sort(), [top(310), top(311)].sort())
+    assert.equal(await store.folderOf(top(311)), null, 'the linked child was deleted too')
+    assert.deepEqual((await getLinks(makeApi())).json.links, {}, 'the link was pruned')
+  })
+
+  it('deleting a linked child leaves its link parent, and every other session, alone', async () => {
+    await seed(top(320))
+    await seed(top(321))
+    await seed(top(322))
+    await addLink(makeApi(), { parentId: top(321), childId: top(320) }) // 320 is a sub-session of 321
+    const res = await run(makeApi(), { body: { sessionId: top(320) } }) // delete the child only
+    assert.equal(res.code, 200)
+    assert.equal(await store.folderOf(top(320)), null, 'the child is gone')
+    assert.notEqual(await store.folderOf(top(321)), null, 'its link parent is a different session, untouched')
+    assert.notEqual(await store.folderOf(top(322)), null, 'an unrelated session is untouched')
+    assert.deepEqual((await getLinks(makeApi())).json.links, {}, 'the child link was pruned')
   })
 })

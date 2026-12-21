@@ -7,6 +7,10 @@
  *  2. "Delete permanently…" in the shipped session menu (right-click and the "…" button) and in
  *     the tree's own right-click menu.
  *  3. One confirmation dialog for both, which asks the host what would be removed first.
+ *  4. "Rename…" — the shipped sidebar rename dialog lived inside the region the tree replaces,
+ *     so the tree brings it back with its own dialog over the same host call.
+ *  5. "Add sub-session…" — forks the session (the child starts with the parent's full context)
+ *     and nests it under the parent; the link is the plugin's own record (links-core.js).
  *
  * Permanent deletion is done by the host half (index.js / api.js); this file only asks.
  */
@@ -22,6 +26,8 @@ window.__ModuleLoader__.load({
     const PANEL_ID = 'session-tree'
     const PLAN_URL = '/session-tree/plan'
     const DELETE_URL = '/session-tree/delete'
+    const LINKS_URL = '/session-tree/links'
+    const LINK_URL = '/session-tree/link'
     const UI_KEY = 'session-tree.ui.v1'
     const LIST_LIMIT = 8
 
@@ -29,7 +35,7 @@ window.__ModuleLoader__.load({
     const en = {
       panel: 'Session tree',
       'page.title': 'Workspaces and sessions',
-      'page.hint': 'Right-click a session to delete it permanently.',
+      'page.hint': 'Right-click a session to rename it, add a sub-session or delete it.',
       'search.placeholder': 'Filter sessions…',
       'state.loading': 'Loading sessions…',
       'state.noWorkspaces': 'No workspaces yet.',
@@ -44,7 +50,13 @@ window.__ModuleLoader__.load({
       'row.collapse': 'Collapse',
       'row.delete': 'Delete permanently…',
       'menu.open': 'Open',
+      'menu.rename': 'Rename…',
+      'menu.subsession': 'Add sub-session…',
       'menu.delete': 'Delete permanently…',
+      'rename.title': 'Rename session',
+      'rename.field': 'Session name',
+      'rename.confirm': 'Rename',
+      'rename.pending': 'Renaming…',
       'dialog.title': 'Delete session permanently?',
       'dialog.close': 'Close',
       'dialog.loading': 'Checking what would be deleted…',
@@ -86,11 +98,12 @@ window.__ModuleLoader__.load({
       'error.partial': 'Deleted {done}, but {failed} could not be removed ({message}). Try again.',
       'error.stillActive': 'Running work could not be stopped. Stop it in the session and try again.',
       'error.unreachable': 'The delete service is not reachable. Is the plugin loaded on the host?',
+      'error.link': 'The sub-session was created, but the tree could not record it: {message}',
     }
     const de = {
       panel: 'Sitzungsbaum',
       'page.title': 'Workspaces und Sitzungen',
-      'page.hint': 'Rechtsklick auf eine Sitzung, um sie endgültig zu löschen.',
+      'page.hint': 'Rechtsklick auf eine Sitzung: umbenennen, Untersitzung hinzufügen oder endgültig löschen.',
       'search.placeholder': 'Sitzungen filtern…',
       'state.loading': 'Sitzungen werden geladen…',
       'state.noWorkspaces': 'Noch keine Workspaces.',
@@ -105,7 +118,13 @@ window.__ModuleLoader__.load({
       'row.collapse': 'Zuklappen',
       'row.delete': 'Endgültig löschen…',
       'menu.open': 'Öffnen',
+      'menu.rename': 'Umbenennen…',
+      'menu.subsession': 'Untersitzung hinzufügen…',
       'menu.delete': 'Endgültig löschen…',
+      'rename.title': 'Sitzung umbenennen',
+      'rename.field': 'Sitzungsname',
+      'rename.confirm': 'Umbenennen',
+      'rename.pending': 'Wird umbenannt…',
       'dialog.title': 'Sitzung endgültig löschen?',
       'dialog.close': 'Schließen',
       'dialog.loading': 'Es wird geprüft, was gelöscht würde…',
@@ -147,11 +166,12 @@ window.__ModuleLoader__.load({
       'error.partial': '{done} gelöscht, aber {failed} konnten nicht entfernt werden ({message}). Bitte erneut versuchen.',
       'error.stillActive': 'Laufende Arbeit konnte nicht gestoppt werden. Stoppe sie in der Sitzung und versuche es erneut.',
       'error.unreachable': 'Der Löschdienst ist nicht erreichbar. Ist das Plugin auf dem Host geladen?',
+      'error.link': 'Die Untersitzung wurde erstellt, aber der Baum konnte sie nicht speichern: {message}',
     }
     const zh = {
       panel: '会话树',
       'page.title': '工作区与会话',
-      'page.hint': '右键点击会话即可永久删除。',
+      'page.hint': '右键点击会话即可重命名、添加子会话或永久删除。',
       'search.placeholder': '筛选会话…',
       'state.loading': '正在加载会话…',
       'state.noWorkspaces': '还没有工作区。',
@@ -166,7 +186,13 @@ window.__ModuleLoader__.load({
       'row.collapse': '折叠',
       'row.delete': '永久删除…',
       'menu.open': '打开',
+      'menu.rename': '重命名…',
+      'menu.subsession': '添加子会话…',
       'menu.delete': '永久删除…',
+      'rename.title': '重命名会话',
+      'rename.field': '会话名称',
+      'rename.confirm': '重命名',
+      'rename.pending': '正在重命名…',
       'dialog.title': '永久删除会话？',
       'dialog.close': '关闭',
       'dialog.loading': '正在检查将被删除的内容…',
@@ -208,6 +234,7 @@ window.__ModuleLoader__.load({
       'error.partial': '已删除 {done}，但有 {failed} 个无法移除（{message}）。请重试。',
       'error.stillActive': '无法停止正在运行的工作。请在会话中停止后重试。',
       'error.unreachable': '无法连接删除服务。插件是否已在主机上加载？',
+      'error.link': '子会话已创建，但会话树未能记录它：{message}',
     }
 
     let t = (key) => key // replaced by ctx.locale.bind in apply()
@@ -296,15 +323,19 @@ window.__ModuleLoader__.load({
 .st-btn:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
 .st-btn[data-danger="true"]{border-color:transparent;background:var(--dsw-alias-state-error-primary);color:#fff}
 .st-btn[data-danger="true"]:hover:not(:disabled){filter:brightness(1.08);background:var(--dsw-alias-state-error-primary)}
+.st-rename{box-sizing:border-box;width:100%;height:34px;padding:0 10px;border:.5px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px}
+.st-rename:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
 `
 
     // ───────────────────────────── tree model (pure) ─────────────────────────────
     /**
      * Workspaces → top-level sessions → sub-sessions, from the two GUI snapshots.
+     * `links` ({ childId: parentId }) is the plugin's own sub-session record: a linked session
+     * is an ordinary session, so it nests under its link parent instead of standing at top level.
      * With a filter, a session is kept when it matches (then all its sub-sessions stay) or when
      * a descendant matches (then only the matching branch stays).
      */
-    function buildTree({ workspaces, sessions, archived = [], pinned = [], filter = '' }) {
+    function buildTree({ workspaces, sessions, archived = [], pinned = [], filter = '', links = {} }) {
       const byId = (sessions && sessions.byId) || {}
       const childrenOf = new Map()
       for (const id of Object.keys(byId)) {
@@ -313,6 +344,28 @@ window.__ModuleLoader__.load({
           if (!childrenOf.has(parent)) childrenOf.set(parent, [])
           childrenOf.get(parent).push(id)
         }
+      }
+      // Plugin links: only ordinary sessions (no host parent) under a session that exists.
+      // A link that would close a cycle is dropped — the tree must stay walkable.
+      const linkParentOf = new Map()
+      for (const [childId, parentId] of Object.entries(links)) {
+        if (childId === parentId) continue
+        const child = byId[childId]
+        if (!child || child.parentId || !byId[parentId] || linkParentOf.has(childId)) continue
+        let at = parentId
+        let cyclic = false
+        const seen = new Set([childId])
+        while (at !== undefined) {
+          if (seen.has(at)) { cyclic = true; break }
+          seen.add(at)
+          at = linkParentOf.get(at)
+        }
+        if (cyclic) continue
+        linkParentOf.set(childId, parentId)
+      }
+      for (const [childId, parentId] of linkParentOf) {
+        if (!childrenOf.has(parentId)) childrenOf.set(parentId, [])
+        childrenOf.get(parentId).push(childId)
       }
       const titleOf = (id) => byId[id].displayTitle || id
       for (const list of childrenOf.values()) {
@@ -333,6 +386,9 @@ window.__ModuleLoader__.load({
         return {
           id,
           title,
+          // A real workspace session (may be renamed / pinned / archived / deleted on its own),
+          // as opposed to a sub-agent child, which only ever exists inside its parent's subtree.
+          top: !row.parentId,
           running: row.running === true,
           // Working itself, or somewhere below it: lets a collapsed parent still show the spinner.
           anyRunning: row.running === true || children.some((child) => child.anyRunning),
@@ -350,7 +406,8 @@ window.__ModuleLoader__.load({
       for (const workspace of (workspaces && workspaces.items) || []) {
         const top = []
         const archivedNodes = []
-        const ids = workspace.sessionIds.filter((id) => byId[id] && !byId[id].parentId && !(byId[id].blank && !byId[id].running))
+        // Linked children render under their link parent, not beside it.
+        const ids = workspace.sessionIds.filter((id) => byId[id] && !byId[id].parentId && !linkParentOf.has(id) && !(byId[id].blank && !byId[id].running))
         ids.sort((a, b) => (pinRank.has(a) ? pinRank.get(a) : Infinity) - (pinRank.has(b) ? pinRank.get(b) : Infinity))
         for (const id of ids) {
           const node = make(id, new Set(), false)
@@ -489,6 +546,8 @@ window.__ModuleLoader__.load({
           if (body && body.ok === true) {
             // A deleted session left open would still accept messages: step away from it.
             if (view.open) leaveView(view.workspaceId)
+            // The host pruned the deleted sessions' links; refresh so the tree forgets them.
+            void linkStore.reload()
             const hidden = body.registry && Array.isArray(body.registry.hidden) ? body.registry.hidden.length : 0
             set({ phase: 'done', doneCount: body.removed.length, hiddenCount: hidden, message: null })
             return
@@ -526,6 +585,102 @@ window.__ModuleLoader__.load({
 
     const useController = () => useSyncExternalStore(controller.subscribe, controller.getState)
 
+    // ───────────────────────────── sub-session links ─────────────────────────────
+    /** The host's { childId: parentId } map, read live by the tree and reloaded after a change. */
+    const linkStore = (() => {
+      let links = {}
+      const listeners = new Set()
+      const set = (next) => { links = next || {}; listeners.forEach((l) => l()) }
+      return {
+        get: () => links,
+        subscribe: (l) => { listeners.add(l); return () => listeners.delete(l) },
+        /** Re-read the recorded links from the host; failures leave the last-known map in place. */
+        async reload() {
+          try {
+            const response = await fetch(LINKS_URL, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+            const body = await response.json().catch(() => null)
+            if (body && body.ok === true) set(body.links)
+          } catch { /* the tree still draws the host parent links; retry on the next action */ }
+        },
+        /** Record `childId` as a sub-session of `parentId` and update the cached map from the response. */
+        async add(parentId, childId) {
+          const response = await fetch(LINK_URL, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'x-session-tree-intent': 'link' },
+            body: JSON.stringify({ parentId, childId }),
+          })
+          const body = await response.json().catch(() => null)
+          if (!body || body.ok !== true) throw new Error((body && body.error) || `HTTP ${response.status}`)
+          if (body.links) set(body.links)
+          return body
+        },
+      }
+    })()
+
+    // ───────────────────────────── rename ─────────────────────────────
+    /** The rename controller: mirrors the shipped dialog over the same host call. */
+    const renamer = (() => {
+      let state = { open: false, sessionId: null, title: '', draft: '', phase: 'idle', error: null }
+      const listeners = new Set()
+      const set = (patch) => { state = { ...state, ...patch }; listeners.forEach((l) => l()) }
+      return {
+        getState: () => state,
+        subscribe: (l) => { listeners.add(l); return () => listeners.delete(l) },
+        open(sessionId, title) { set({ open: true, sessionId, title: title || '', draft: title || '', phase: 'idle', error: null }) },
+        setDraft(draft) { set({ draft }) },
+        close() { if (state.phase !== 'pending') set({ open: false }) },
+        async confirm() {
+          const title = state.draft.trim()
+          if (state.phase === 'pending' || !state.sessionId || title === '') return
+          const sessionId = state.sessionId
+          set({ phase: 'pending', error: null })
+          try {
+            await renameSession(sessionId, title)
+            set({ open: false })
+          } catch (error) {
+            set({ phase: 'error', error: String((error && error.message) || error) })
+          }
+        },
+      }
+    })()
+    const useRenamer = () => useSyncExternalStore(renamer.subscribe, renamer.getState)
+
+    /**
+     * Rename without opening the session's history, exactly as the shipped sidebar does:
+     * borrow a short-lived session reference and call its `rename`. Throws on rejection.
+     */
+    async function renameSession(sessionId, title) {
+      const result = await host.sessions.using(sessionId, { source: 'session-tree' }, (reference) => reference.binding.session.rename(title))
+      if (!result || result.ok !== true) throw new Error((result && result.error && result.error.message) || 'rename rejected')
+    }
+
+    /**
+     * Create a sub-session: fork the parent so the child starts with its full context, record the
+     * link, then open the child. The fork is an ordinary session, so it appears at top level in the
+     * host list; only our link nests it under the parent.
+     */
+    async function createSubSession(parentId) {
+      const childId = await host.sessions.fork({ sessionId: parentId, increaseTitle: true })
+      try {
+        await linkStore.add(parentId, childId)
+      } catch (error) {
+        // The child exists regardless; open it, then report the link failure with a typed error.
+        host.open(childId)
+        const wrapped = new Error(String((error && error.message) || error))
+        wrapped.subsessionLink = true
+        throw wrapped
+      }
+      host.open(childId)
+      return childId
+    }
+
+    /** Notice text for a failed sub-session: the link failure has its own wording. */
+    const subSessionMessage = (error) => {
+      const message = String((error && error.message) || error)
+      return error && error.subsessionLink ? t('error.link', { message }) : t('error.action', { message })
+    }
+
     /**
      * A small self-contained modal. The host's own UI primitives are deliberately not used: that package changes
      * between DSH versions, and a missing export there would stop this whole plugin from loading.
@@ -553,7 +708,13 @@ window.__ModuleLoader__.load({
           }
         }
         node.addEventListener('keydown', onKey)
-        node.focus() // the dialog itself, so a stray Enter cannot hit the destructive button
+        // Focus the dialog itself (so a stray Enter cannot hit a button) unless the dialog
+        // asks for a specific control — e.g. the rename input, focused and selected.
+        const autofocus = node.querySelector('[data-modal-autofocus]')
+        if (autofocus) {
+          autofocus.focus()
+          if (typeof autofocus.select === 'function') autofocus.select()
+        } else node.focus()
         return () => {
           node.removeEventListener('keydown', onKey)
           if (opener && typeof opener.focus === 'function') opener.focus()
@@ -645,6 +806,42 @@ window.__ModuleLoader__.load({
         ModalLite,
         { open: true, onClose: busy ? () => {} : controller.cancel, title: t('dialog.title'), closeLabel: t('dialog.close'), footer },
         h('div', { className: 'st-dlg' }, body),
+      )
+    }
+
+    /** The rename modal: one input, Enter or the button applies it, errors stay inside. */
+    function RenameDialog() {
+      const s = useRenamer()
+      const trimmed = s.draft.trim()
+      const confirm = () => { if (s.phase !== 'pending' && trimmed !== '') renamer.confirm() }
+      const footer = h(
+        'div',
+        { className: 'st-foot' },
+        h('button', { type: 'button', className: 'st-btn', onClick: renamer.close, disabled: s.phase === 'pending' }, t('dialog.cancel')),
+        h(
+          'button',
+          { type: 'button', className: 'st-btn', onClick: confirm, disabled: s.phase === 'pending' || trimmed === '' },
+          s.phase === 'pending' ? t('rename.pending') : t('rename.confirm'),
+        ),
+      )
+      return h(
+        ModalLite,
+        { open: s.open, onClose: renamer.close, title: t('rename.title'), closeLabel: t('dialog.close'), footer },
+        h(
+          'div',
+          { className: 'st-dlg' },
+          h('input', {
+            className: 'st-rename',
+            type: 'text',
+            value: s.draft,
+            'aria-label': t('rename.field'),
+            'data-modal-autofocus': true,
+            disabled: s.phase === 'pending',
+            onChange: (event) => renamer.setDraft(event.target.value),
+            onKeyDown: (event) => { if (event.key === 'Enter') { event.preventDefault(); confirm() } },
+          }),
+          s.error !== null ? h('div', { className: 'st-err', role: 'alert' }, s.error) : null,
+        ),
       )
     }
 
@@ -751,8 +948,9 @@ window.__ModuleLoader__.load({
       const compact = ctx.compact === true
       const onKeyDown = (event) => {
         if (event.key === 'Enter') { event.preventDefault(); ctx.open(node) }
-        // Only a whole top-level session can be deleted: a lone sub-session would stay listed by its parent.
-        else if (event.key === 'Delete' && depth === 0) { event.preventDefault(); ctx.remove(node) }
+        // Only a real workspace session can be deleted (a linked child included); a sub-agent
+        // row would stay listed by its parent, so it offers nothing.
+        else if (event.key === 'Delete' && node.top) { event.preventDefault(); ctx.remove(node) }
         else if (event.key === 'ArrowRight' && hasChildren && !open) { event.preventDefault(); toggle() }
         else if (event.key === 'ArrowLeft' && hasChildren && open) { event.preventDefault(); toggle() }
         else if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
@@ -798,7 +996,7 @@ window.__ModuleLoader__.load({
             ? h('span', { className: 'st-badge', title: t('row.sub', { count: node.descendants }) }, node.descendants)
             : null,
           compact && depth === 0 && ctx.time ? h('span', { className: 'st-time' }, ctx.time(node)) : null,
-          !compact && depth === 0
+          !compact && node.top
             ? h(
               'button',
               {
@@ -822,20 +1020,34 @@ window.__ModuleLoader__.load({
       const workspaces = useStore(ctx.workspaces.list)
       const sessions = useStore(ctx.sessions.list)
       const uiState = useSyncExternalStore(ui.subscribe, ui.get)
+      const links = useSyncExternalStore(linkStore.subscribe, linkStore.get)
       const [filter, setFilter] = useState('')
       const [menu, setMenu] = useState(null)
+      const [notice, setNotice] = useState(null)
+      useEffect(() => {
+        if (notice === null) return undefined
+        const id = setTimeout(() => setNotice(null), 7000)
+        return () => clearTimeout(id)
+      }, [notice])
       const closeMenu = useCallback(() => setMenu(null), [])
       const mode = useSyncExternalStore(modeStore.subscribe, modeStore.get)
-      const openMenu = useCallback(({ node, depth, x, y }) => {
-        const items = [{ label: t('menu.open'), run: () => ctx.open(node.id) }]
-        // Deleting is a whole-tree action: only top-level sessions offer it.
-        if (depth === 0) items.push({ label: t('menu.delete'), danger: true, run: () => controller.request(node.id, node.title) })
+      const openMenu = useCallback(({ node, x, y }) => {
+        const items = [
+          { label: t('menu.open'), run: () => ctx.open(node.id) },
+          { label: t('menu.rename'), run: () => renamer.open(node.id, node.title) },
+        ]
+        // Sub-sessions and delete apply to a real workspace session (including a linked child),
+        // not to a sub-agent row, which only exists inside its parent's subtree.
+        if (node.top && !node.archived) {
+          items.push({ label: t('menu.subsession'), run: () => createSubSession(node.id).catch((error) => setNotice(subSessionMessage(error))) })
+        }
+        if (node.top) items.push({ label: t('menu.delete'), danger: true, run: () => controller.request(node.id, node.title) })
         setMenu({ id: node.id, x, y, items })
       }, [ctx])
 
       const tree = useMemo(
-        () => buildTree({ workspaces, sessions, archived: workspaces.archivedSessionIds, pinned: workspaces.pinnedSessionIds, filter }),
-        [workspaces, sessions, filter],
+        () => buildTree({ workspaces, sessions, archived: workspaces.archivedSessionIds, pinned: workspaces.pinnedSessionIds, filter, links }),
+        [workspaces, sessions, filter, links],
       )
       const rowCtx = useMemo(() => ({
         open: (node) => ctx.open(node.id),
@@ -905,6 +1117,7 @@ window.__ModuleLoader__.load({
             'aria-label': t('search.placeholder'),
             onChange: (event) => setFilter(event.target.value),
           }),
+          notice !== null ? h('div', { className: 'st-notice', role: 'alert' }, notice) : null,
           content,
         ),
         menu ? h(ContextMenu, { menu, onClose: closeMenu }) : null,
@@ -973,6 +1186,7 @@ window.__ModuleLoader__.load({
       const workspaces = useStore(host.workspaces.list)
       const sessions = useStore(host.sessions.list)
       const uiState = useSyncExternalStore(ui.subscribe, ui.get)
+      const links = useSyncExternalStore(linkStore.subscribe, linkStore.get)
       const now = useNow(60000)
       const [filter, setFilter] = useState('')
       const [showFilter, setShowFilter] = useState(false)
@@ -989,8 +1203,8 @@ window.__ModuleLoader__.load({
       }, [notice])
 
       const tree = useMemo(
-        () => buildTree({ workspaces, sessions, archived: workspaces.archivedSessionIds, pinned: workspaces.pinnedSessionIds, filter }),
-        [workspaces, sessions, filter],
+        () => buildTree({ workspaces, sessions, archived: workspaces.archivedSessionIds, pinned: workspaces.pinnedSessionIds, filter, links }),
+        [workspaces, sessions, filter, links],
       )
 
       const archive = useCallback(async (node) => {
@@ -1014,9 +1228,13 @@ window.__ModuleLoader__.load({
         time: (node) => agoLabel(node.updatedAt, now),
       }), [now])
 
-      const openRowMenu = useCallback(({ node, depth, x, y }) => {
-        const items = [{ label: t('menu.open'), run: () => host.open(node.id) }]
-        if (depth === 0) {
+      const openRowMenu = useCallback(({ node, x, y }) => {
+        const items = [
+          { label: t('menu.open'), run: () => host.open(node.id) },
+          { label: t('menu.rename'), run: () => renamer.open(node.id, node.title) },
+        ]
+        // Row actions apply to a real workspace session — a linked sub-session child included.
+        if (node.top) {
           if (!node.archived) {
             items.push({
               label: node.pinned ? t('menu.unpin') : t('menu.pin'),
@@ -1027,9 +1245,12 @@ window.__ModuleLoader__.load({
             label: node.archived ? t('menu.unarchive') : t('menu.archive'),
             run: () => { if (node.archived) host.workspaces.unarchiveSession(node.id).catch(fail); else archive(node) },
           })
+          if (!node.archived) {
+            items.push({ label: t('menu.subsession'), run: () => createSubSession(node.id).catch((error) => setNotice(subSessionMessage(error))) })
+          }
         }
         items.push({ label: t('menu.copyId'), run: () => copyText(node.id) })
-        if (depth === 0) items.push({ label: t('menu.delete'), danger: true, run: () => controller.request(node.id, node.title) })
+        if (node.top) items.push({ label: t('menu.delete'), danger: true, run: () => controller.request(node.id, node.title) })
         setMenu({ id: node.id, x, y, items })
       }, [archive, fail])
 
@@ -1258,6 +1479,13 @@ window.__ModuleLoader__.load({
           { name: 'shell.overlay', id: 'session-tree.delete-dialog', locale: NS },
           DeleteDialog,
         ))
+        ctx.slots.inject('shell.overlay', () => ctx.slots.register(
+          { name: 'shell.overlay', id: 'session-tree.rename-dialog', locale: NS },
+          RenameDialog,
+        ))
+        // Read the recorded sub-session links once the host is reachable; the tree already drew the
+        // host parent links, and these fill in the plugin's own nesting from here.
+        ctx.effect(() => { void linkStore.reload() }, 'session-tree: load links')
 
         // The tree takes the place of the sidebar's Workspaces list. Registering at a lower priority number than
         // the shipped browser (which sits at 0) makes ours the one that renders; disposing it brings the shipped

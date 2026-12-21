@@ -4,6 +4,8 @@
  *
  *   GET  /session-tree/plan?sessionId=…   what a delete would remove (read-only)
  *   POST /session-tree/delete             { sessionId, stopActivity? } — irreversible
+ *   GET  /session-tree/links              the plugin's sub-session links (read-only)
+ *   POST /session-tree/link               { parentId, childId } — record a sub-session link
  *
  * Delete order: refuse while anything runs (unless the caller asked to stop it) →
  * remove folders + caches, leaves first → update the workspace registry through its own
@@ -13,9 +15,12 @@ import { isSessionId } from './delete-core.js'
 
 export const PLAN_ROUTE = '/session-tree/plan'
 export const DELETE_ROUTE = '/session-tree/delete'
+export const LINKS_ROUTE = '/session-tree/links'
+export const LINK_ROUTE = '/session-tree/link'
 /** A non-simple request header: browsers will not send it cross-origin without a preflight we never answer. */
 export const INTENT_HEADER = 'x-session-tree-intent'
 export const INTENT_VALUE = 'delete'
+export const LINK_INTENT_VALUE = 'link'
 const MAX_BODY_BYTES = 4096
 const SETTLE_POLLS = 12
 const SETTLE_DELAY_MS = 250
@@ -63,10 +68,11 @@ function readBody(req) {
  * @param {() => any} deps.getRegistry                 the workspaceRegistry service, or undefined
  * @param {(sessionId: string) => Promise<any[]>} deps.activityOf   running work for a session ([] = idle)
  * @param {() => any} [deps.getConnection]             the `connection` service (request trust)
+ * @param {ReturnType<typeof import('./links-core.js').createLinkStore>} [deps.links]  sub-session links; absent = the link routes refuse
  * @param {{ info?: Function, warn?: Function }} [deps.logger]
  * @param {(ms: number) => Promise<void>} [deps.sleep]
  */
-export function createApi({ store, getRegistry, activityOf, getConnection = () => undefined, logger = {}, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+export function createApi({ store, getRegistry, activityOf, getConnection = () => undefined, links = null, logger = {}, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   const warn = (...args) => logger.warn?.(...args)
   const info = (...args) => logger.info?.(...args)
 
@@ -86,9 +92,9 @@ export function createApi({ store, getRegistry, activityOf, getConnection = () =
     return null
   }
 
-  /** Extra rules for the destructive call. */
-  const mutationRejection = (req) => {
-    if (header(req, INTENT_HEADER) !== INTENT_VALUE) return { status: 403, error: 'Missing intent header' }
+  /** Extra rules for the destructive calls; `intent` says which header value they carry. */
+  const mutationRejection = (req, intent = INTENT_VALUE) => {
+    if (header(req, INTENT_HEADER) !== intent) return { status: 403, error: 'Missing intent header' }
     if (!/^application\/json\b/i.test(String(header(req, 'content-type') || ''))) return { status: 415, error: 'JSON body required' }
     const origin = header(req, 'origin')
     if (origin !== undefined) {
@@ -138,7 +144,8 @@ export function createApi({ store, getRegistry, activityOf, getConnection = () =
     }
     if (!isSessionId(sessionId)) return writeJson(res, 400, { ok: false, error: 'invalid sessionId' })
     try {
-      const planned = await store.plan(sessionId)
+      let planned = await store.plan(sessionId)
+      if (links) planned = await links.expandPlanned(planned, store)
       return writeJson(res, 200, { ok: true, plan: describe(planned, await activityMap(planned)) })
     } catch (error) {
       return writeJson(res, 500, { ok: false, error: String(error?.message || error) })
@@ -273,9 +280,11 @@ export function createApi({ store, getRegistry, activityOf, getConnection = () =
 
     return serialized(async () => {
       try {
-        const planned = await store.plan(sessionId)
+        let planned = await store.plan(sessionId)
         const root = planned.sessions[0]
         if (!root.hasFolder && !root.hasCache) return writeJson(res, 404, { ok: false, error: 'unknown session' })
+        // Linked sub-sessions (the plugin's own hierarchy) belong to this subtree.
+        if (links) planned = await links.expandPlanned(planned, store)
 
         let activity = await activityMap(planned)
         let active = [...activity].filter(([, kinds]) => kinds.length > 0)
@@ -299,6 +308,14 @@ export function createApi({ store, getRegistry, activityOf, getConnection = () =
 
         const result = await store.remove(planned)
         const registry = await cleanRegistry(result.removed)
+        // Forget every recorded link that mentioned a session we just removed.
+        if (links) {
+          try {
+            await links.prune(result.removed)
+          } catch (error) {
+            warn('session-tree: link cleanup after delete failed: %s', error)
+          }
+        }
         info('session-tree: deleted %d session(s) under %s; %d failed', result.removed.length, sessionId, result.failed.length)
         const ok = result.failed.length === 0
         return writeJson(res, ok ? 200 : 500, { ok, ...result, registry, warnings: planned.warnings })
@@ -309,5 +326,40 @@ export function createApi({ store, getRegistry, activityOf, getConnection = () =
     })
   }
 
-  return { planHandler, deleteHandler, sweepDangling }
+  /** GET /session-tree/links — the recorded sub-session map ({ childId: parentId }). */
+  async function linksHandler(req, res) {
+    if (String(req?.method || 'GET').toUpperCase() !== 'GET') return writeJson(res, 405, { ok: false, error: 'GET only' })
+    const denied = rejection(req)
+    if (denied) return writeJson(res, denied.status, { ok: false, error: denied.error })
+    if (!links) return writeJson(res, 200, { ok: true, links: {} })
+    try {
+      const { links: map, warnings } = await links.load()
+      return writeJson(res, 200, { ok: true, links: map, warnings })
+    } catch (error) {
+      return writeJson(res, 500, { ok: false, error: String(error?.message || error) })
+    }
+  }
+
+  /** POST /session-tree/link — record one sub-session link (gates like the delete call). */
+  async function linkHandler(req, res) {
+    if (String(req?.method || '').toUpperCase() !== 'POST') return writeJson(res, 405, { ok: false, error: 'POST only' })
+    const denied = rejection(req) || mutationRejection(req, LINK_INTENT_VALUE)
+    if (denied) return writeJson(res, denied.status, { ok: false, error: denied.error })
+    if (!links) return writeJson(res, 503, { ok: false, error: 'links are not available' })
+    let body
+    try {
+      body = JSON.parse(await readBody(req))
+    } catch (error) {
+      return writeJson(res, 400, { ok: false, error: `invalid request: ${String(error?.message || error)}` })
+    }
+    try {
+      const map = await links.add(body?.parentId, body?.childId)
+      info('session-tree: linked %s under %s', body.childId, body.parentId)
+      return writeJson(res, 200, { ok: true, links: map })
+    } catch (error) {
+      return writeJson(res, 400, { ok: false, error: String(error?.message || error) })
+    }
+  }
+
+  return { planHandler, deleteHandler, linksHandler, linkHandler, sweepDangling }
 }

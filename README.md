@@ -1,11 +1,14 @@
-# Session Tree — workspaces, sessions and sub-sessions, with permanent delete
+# Session Tree — workspaces, sessions and sub-sessions, with rename and permanent delete
 
-A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) bundle that changes two things in the
+A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) bundle that changes three things in the
 sidebar:
 
 1. **The Workspaces list becomes a tree.** Every workspace, with its sessions, and every session with its
    sub-sessions (sub-agents), collapsible and filterable — right where the flat list used to be.
-2. **A real delete.** *Delete permanently…* in the session right-click menu. The shipped menu
+2. **Rename and sub-sessions in the menu.** The shipped rename dialog lived inside the list the tree replaces,
+   so the tree brings it back; *Add sub-session…* forks a session (the child starts with the parent's full
+   context) and nests it under the parent.
+3. **A real delete.** *Delete permanently…* in the session right-click menu. The shipped menu
    can only *archive*.
 
 <img src="docs/shot-0-sidebar.png" alt="The sidebar's Workspaces list as a tree" width="290">
@@ -17,8 +20,8 @@ sidebar:
 ### The sidebar tree
 
 On install the sidebar's **Workspaces** section is replaced by the tree. The header has a filter button and a
-**Classic list** button: one click brings the original list back (for renaming a workspace, adding one, renaming or
-forking a session …), and the choice is remembered. A **Session tree** entry in the panel list shows the same tree
+**Classic list** button: one click brings the original list back (for renaming or removing a workspace, or adding
+one), and the choice is remembered. A **Session tree** entry in the panel list shows the same tree
 full-width, with a button to put it back in the sidebar.
 
 > Why a replacement and not an addition? The shipped list cannot show rows *inside* rows — there is no extension
@@ -32,10 +35,11 @@ full-width, with a button to put it back in the sidebar.
 - A count badge on every session that has sub-sessions, the time since it was last updated, ★ for pinned, and a
   highlight on the session open in the main view. A session that is working shows a small spinner (a collapsed parent
   shows it while anything inside it is working); when the answer is done it turns back into the plain dot.
-- Right-click a session: **Open · Pin / Unpin · Archive / Unarchive · Copy session ID · Delete permanently…**
-  (a sub-session only offers Open and Copy ID). Right-click a workspace: **New session here · Copy folder path**; the
+- Right-click a session: **Open · Rename… · Pin / Unpin · Archive / Unarchive · Add sub-session… ·
+  Copy session ID · Delete permanently…**
+  (a sub-agent row only offers Open, Rename and Copy ID). Right-click a workspace: **New session here · Copy folder path**; the
   **+** on a workspace row does the same. Archiving a running session asks before it stops the work.
-- Not in the tree (use *Classic list*): renaming or removing a workspace, adding a workspace, renaming or forking a session.
+- Not in the tree (use *Classic list*): removing or adding a workspace.
 - Collapsed to the narrow rail, the sidebar shows a single icon that expands it again.
 - Archived sessions sit in a collapsed **Archived (n)** group per workspace, so you can delete those too.
 - A filter box. A match keeps the session's whole branch; a match deep in a branch keeps just the path to it.
@@ -46,16 +50,26 @@ full-width, with a button to put it back in the sidebar.
   so a workspace you add tomorrow shows up on its own.
 
 ![The same tree as a full-width page](docs/shot-1-tree.png)
-- A count badge on every session that has sub-sessions, a green dot while one is running, ★ for pinned.
-- Archived sessions sit in a collapsed **Archived (n)** group per workspace, so you can delete those too.
-- A filter box. A match keeps the session's whole branch; a match deep in a branch keeps just the path to it.
-- Click a session or sub-session to open it. Keyboard: `Enter` open, `Delete` delete, `←` / `→` collapse / expand,
-  `Menu` / `Shift+F10` context menu.
-- Expanded / collapsed state is remembered in the browser.
-- **Nothing is hard-coded.** The tree is built live from the workspace and session lists the app already has,
-  so a workspace you add tomorrow shows up on its own.
 
 ![Right-click menu on a session in the tree](docs/shot-2-tree-menu.png)
+
+### Rename and sub-sessions
+
+The shipped rename dialog lived inside the Workspaces list the tree replaces, so the tree brings it back —
+and adds the sub-session fork:
+
+- Right-click a session → **Rename…** opens a small dialog (input pre-filled and selected, Enter applies,
+  errors stay inside the dialog). It renames through the same host call the shipped sidebar uses, without
+  opening the session's history.
+- Right-click a session → **Add sub-session…** *forks* it: the new session starts with the parent's complete
+  conversation context, gets an incremented title ("… (2)"), and opens immediately. In the tree it nests under
+  the parent it was created from. A sub-session is an ordinary session — you can keep working in it, rename it,
+  archive it, delete it, or create further sub-sessions from it.
+- The parent → child link is the plugin's own record, one JSON file: `~/.dsh/session-tree-links.json`
+  (one parent per child, self-links and cycles refused, writes atomic). DSH has no parent link for ordinary
+  sessions; deleting the session-tree plugin later only loses the nesting, never a session.
+- Deleting a session **takes its linked sub-sessions with it** — the confirmation dialog lists them by name
+  before anything goes.
 
 ### Delete permanently
 
@@ -70,7 +84,7 @@ A confirmation dialog first asks the host what *would* be removed, and lists it:
 
 | | |
 |---|---|
-| **Removed** | the session, **all of its sub-sessions** (recursively), their stored logs and cached summaries, and their entries in the workspace list, pinned list and archive list |
+| **Removed** | the session, **all of its sub-sessions** (sub-agents and linked forks, recursively), their stored logs and cached summaries, their entries in the workspace list, pinned list and archive list, and their sub-session links |
 | **Never touched** | **files the sessions created in your workspace** (code, manifests, documents …) and every other session |
 | **Undo** | none. It is permanent. |
 | **Running work** | refused by default. If something is running the dialog says so and the button becomes **Stop and delete**; work is stopped first, and if it cannot be stopped nothing is deleted. |
@@ -86,29 +100,36 @@ Turning the plugin off brings back the original sidebar list and removes the men
 ## How it works
 
 ```
- browser (client.js)                         DSH host (index.js → api.js → delete-core.js)
+ browser (client.js)                         DSH host (index.js → api.js → delete-core.js / links-core.js)
  ───────────────────                         ───────────────────────────────────────────────
- tree  ←─ workspace + session lists the app already has (no extra requests)
- dialog ── GET  /session-tree/plan ───────→  subtree from the session cache, activity per session
+ tree  ←─ workspace + session lists the app already has + GET /session-tree/links (the nesting record)
+ dialog ── GET  /session-tree/plan ───────→  subtree from the session cache + links, activity per session
  confirm ─ POST /session-tree/delete ─────→  1. refuse if anything runs (or stop it first)
                                              2. remove folders + caches, leaves first
                                              3. update the workspace registry via its own methods
-                                             4. refresh the registry's header index
+                                             4. refresh the registry's header index, forget the links of removed sessions
+ rename ─ host session.rename · fork ─ host session.fork + POST /session-tree/link (record child → parent)
 ```
 
 - **Why a host half at all?** A browser cannot delete files, and DSH's session store has no delete operation —
   only archive. The host half removes `~/.dsh/sessions/<workspace>/<session>/` and the matching
   `session_projcache` file, then tells the workspace registry (`detachSession`, `unpinSession`,
   `unarchiveSession`). It never edits `workspace.json` by hand.
-- **Which sessions are children?** A parent's cache lists them under `rows.subagentCatalog`. The walk is
+- **Which sessions are children?** Two sources. A parent's cache lists its sub-agent children under
+  `rows.subagentCatalog`. A *sub-session* (a fork the plugin made) is an ordinary session with no host parent
+  link, so it comes from the plugin's own `~/.dsh/session-tree-links.json`. The delete walk follows both, and is
   recursive, cycle-safe and capped.
+- **Rename and fork use the host's own APIs**, not a route of their own: `session.rename` (no history open) and
+  `session.fork` (the child inherits the parent's context). Only the parent→child *link* is stored, so turning
+  the plugin off leaves every session intact and simply stops the nesting from being drawn.
 - **Leaves first.** Children are removed before their parent, so the parent's list of children survives until the
   end. If something fails halfway the parent is kept and *the same action can simply be repeated*.
-- **Safe to call?** Both routes sit behind the app's own connection check. The delete route additionally needs a
-  custom intent header (so a web page on another origin cannot trigger it — browsers would require a pre-flight
-  this server never answers), a JSON body, a same-origin `Origin`, and a strictly validated id
-  (`session-<uuid>` or `<uuid>` only — no path can get through). Overlapping deletes are serialised. All paths are
-  checked to lie inside the sessions and cache folders before anything is removed.
+- **Safe to call?** Every route sits behind the app's own connection check. The two writing routes (`delete` and
+  `link`) additionally need a custom intent header (`x-session-tree-intent: delete` / `…: link` — so a web page on
+  another origin cannot trigger them; browsers would require a pre-flight this server never answers), a JSON body,
+  a same-origin `Origin`, and strictly validated session ids (`session-<uuid>` or `<uuid>` only — no path can get
+  through). Overlapping deletes are serialised. All paths are checked to lie inside the sessions and cache folders
+  before anything is removed, and the link file is written atomically.
 
 ## Install
 
@@ -168,7 +189,7 @@ where noted.
 
 | Check | Result |
 |---|---|
-| Unit tests (`npm test`) — file logic, HTTP rules, ghost hiding and startup sweep, tree building, string tables (same keys and `{placeholders}` in en / de / zh, no missing or dead key), no BOM or double-encoded text, standalone package rules, host entry as DSH loads it (incl. an empty home), headless sidebar rendering (empty DSH, loading, first session, sub-sessions, spinner, rail) | 66 / 66 pass |
+| Unit tests (`npm test`) — file logic for delete and for the sub-session link file, HTTP rules (incl. the two link routes), ghost hiding and startup sweep, tree building with plugin links (nesting, cycle refusal, re-parent guard, filter), rename/sub-session wiring, string tables (same keys and `{placeholders}` in en / de / zh, no missing or dead key), no BOM or double-encoded text, standalone package rules, host entry as DSH loads it (incl. an empty home), headless sidebar rendering (empty DSH, loading, first session, sub-sessions, spinner, rail) | 90 / 90 pass |
 | The packed tarball, extracted into an empty folder with no `node_modules` above it: modules import, `doctor` passes on an empty and on a missing DSH home, plan / delete / sweep behave on an empty home, the first session can be deleted once it exists | yes |
 | Spinner while a session works, plain dot when it is done (watched live: spinner for ~5 s, then the dot) | yes |
 | **Sidebar tree** replaces the shipped list (all 3 workspaces, counts, nesting, time labels, 0 console errors) | yes |
@@ -192,6 +213,10 @@ where noted.
 
 **Not verified live:**
 
+- **Rename… and Add sub-session… on a real click** (the 2026-12-15 live pass predates them). The host calls they
+  make (`session.rename`, `session.fork`) are the shipped sidebar's own, and the tree logic, link file, delete
+  cascade and menu wiring are covered by the 90 unit tests, but an end-to-end click was not exercised in the
+  browser as of this writing (the running GUI is behind its launch-token auth gate).
 - Grandchildren (a sub-session that has sub-sessions of its own) on a live system: none exist on this machine. They
   are covered by unit tests, and the plan code is the same recursion that handled the child level live.
 - The case where *Stop and delete* cannot stop the work (unit-tested with fakes only).
@@ -214,10 +239,11 @@ where noted.
 npm test        # node test/delete-core.test.js && node test/api.test.js && node test/tree-model.test.js
 ```
 
-- `delete-core.js` — file-system logic, no DSH imports, tested against a fixture directory
+- `delete-core.js` — file-system logic for delete, no DSH imports, tested against a fixture directory
+- `links-core.js` — the sub-session link file (record / prune / expand-a-delete-plan), also pure Node and fixture-tested
 - `api.js` — routes and registry cleanup with every host dependency injected
 - `index.js` — thin wiring into the DSH web server
-- `client.js` — the tree, the dialog and the menu entry; one self-contained file (bundles load as one module)
+- `client.js` — the tree, the dialogs and the menu entries; one self-contained file (bundles load as one module)
 
 Note: `node --test <dir>` fails with `spawn EPERM` inside the DSH sandbox; run the test files directly as `npm test` does.
 

@@ -33,6 +33,16 @@ Stored in the **parent's** cache file: `rows.subagentCatalog.val.head.values[]`,
 `{ childId, childCreatedAt, mode, label, name }`. `childId` is the child's bare folder name. Nesting is recursive
 (a child has its own catalog). Children belong to their parent's workspace.
 
+## A second kind of link: plugin-owned sub-sessions
+
+A sub-session created from the tree menu (*Add sub-session…*, `ctx.sessions.fork`) is an ordinary top-level session
+as far as the host is concerned — folder `session-<uuid>`, listed in the workspace's `sessionIds`, and **no host
+structure records its parent**. The plugin keeps those links itself in `$DSH_HOME/session-tree-links.json`:
+`{ "version": 1, "links": { "<childId>": "<parentId>" } }`, written atomically (temp + rename). `links-core.js` owns
+the file (load / add / prune / expandPlanned), refuses self-links, second parents and cycles, and `api.js` merges
+the links into every delete plan and prunes them on a successful delete — so the cascade above covers them too. An
+unparseable file starts the plugin with an empty link set and a warning; tree and delete keep working.
+
 ## Registry behaviour that shapes the delete
 
 - The folders are the source of truth for *which sessions exist*; the registry is an ordered index over them.
@@ -66,6 +76,9 @@ sweep ~20 s after startup removes archived / pinned entries whose session exists
 - `ctx.sessions.list` → `{ ids, byId: { [id]: { displayTitle, running, blank, updatedAt, parentId?, origin?, retainedBy } }, phase }`;
   sub-sessions appear in `byId` with `parentId` and `origin: 'subagent'`.
 - `ctx.uiWorkspace.openSession(id)` / `.openWorkspace(workspaceId)`.
+- `ctx.sessions.rename(id, title)` (or via a bound reference: `ctx.sessions.using(id, opts, ref => ref.binding.session.rename(title))`)
+  and `ctx.sessions.fork({ sessionId, increaseTitle: true })` → new session id — these back *Rename…* and *Add sub-session…*;
+  the host has no delete, only these plus pin/archive.
 
 ## Slots used
 

@@ -61,13 +61,13 @@ after(async () => {
 })
 
 describe('host entry as DSH loads it', () => {
-  it('asks for the two services it needs and registers both routes plus the startup sweep', () => {
+  it('asks for the two services it needs and registers all four routes plus the startup sweep', () => {
     const host = fakeHost()
     apply(host.ctx)
     assert.deepEqual(host.ctx.injected, ['webServer', 'workspaceRegistry'])
-    assert.deepEqual(host.routes.map((r) => [r.kind, r.path]), [['exact', '/session-tree/plan'], ['exact', '/session-tree/delete']])
+    assert.deepEqual(host.routes.map((r) => [r.kind, r.path]), [['exact', '/session-tree/plan'], ['exact', '/session-tree/delete'], ['exact', '/session-tree/links'], ['exact', '/session-tree/link']])
     assert.ok(host.routes.every((r) => typeof r.handler === 'function'))
-    assert.deepEqual(host.effects, ['session-tree: plan route', 'session-tree: delete route', 'session-tree: startup sweep'])
+    assert.deepEqual(host.effects, ['session-tree: plan route', 'session-tree: delete route', 'session-tree: links route', 'session-tree: link route', 'session-tree: startup sweep'])
     host.dispose() // clears the sweep timer, so the test process can exit
   })
 

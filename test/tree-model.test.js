@@ -120,6 +120,66 @@ describe('buildTree', () => {
     assert.deepEqual(buildTree({ workspaces: { items: [] }, sessions: { byId: {} } }), [])
     assert.deepEqual(buildTree({}), [])
   })
+
+  // ─── plugin sub-session links ───
+  it('links: nests a linked ordinary session under its parent, and takes it out of top level', () => {
+    const data = world()
+    // session-b was forked from session-a: it stays an ordinary session but nests under a.
+    const tree = buildTree({ ...data, links: { 'session-b': 'session-a' } })
+    const a = tree[0].top.find((n) => n.id === 'session-a')
+    const topIds = tree[0].top.map((n) => n.id)
+    assert.ok(!topIds.includes('session-b'), 'linked child is not listed at top level')
+    assert.ok(a.children.some((c) => c.id === 'session-b'), 'session-b nests under session-a beside its own children')
+    // It is still a real workspace session, so it can be renamed / deleted on its own.
+    assert.equal(a.children.find((c) => c.id === 'session-b').top, true)
+    assert.equal(a.descendants, 4) // kid-1 + kid-2 + grandkid + the linked session-b
+  })
+
+  it('links: a linked child of a sub-agent child still nests (deep chain)', () => {
+    const data = world()
+    const tree = buildTree({ ...data, links: { 'session-c': 'kid-1' } })
+    const a = tree[0].top[0]
+    const kid1 = a.children.find((c) => c.id === 'kid-1')
+    assert.ok(kid1.children.some((c) => c.id === 'session-c'), 'session-c nests beside grandkid')
+    const beta = tree.find((w) => w.title === 'Beta')
+    assert.deepEqual(beta.top.map((n) => n.id), [], 'session-c left Beta top level')
+  })
+
+  it('links: a cycle keeps one edge and drops the closing one, without looping', () => {
+    const data = world()
+    // session-a -> session-b recorded first is kept; session-b -> session-a would close a cycle.
+    const tree = buildTree({ ...data, links: { 'session-a': 'session-b', 'session-b': 'session-a' } })
+    const b = tree[0].top.find((n) => n.id === 'session-b')
+    const topIds = tree[0].top.map((n) => n.id)
+    assert.ok(!topIds.includes('session-a'), 'session-a nested under session-b')
+    assert.deepEqual(b.children.map((c) => c.id), ['session-a'])
+    // session-a keeps its own sub-agent children below it, so session-b's subtree includes them.
+    assert.deepEqual(b.children[0].children.map((c) => c.id), ['kid-2', 'kid-1'])
+  })
+
+  it('links: a self-link and a link to a missing parent are ignored', () => {
+    const data = world()
+    const tree = buildTree({ ...data, links: { 'session-b': 'session-b', 'session-c': 'nope' } })
+    assert.deepEqual(tree[0].top.map((n) => n.id), ['session-a', 'session-b'])
+    assert.deepEqual(tree.find((w) => w.title === 'Beta').top.map((n) => n.id), ['session-c'])
+  })
+
+  it('links: a linked child cannot re-parent a real sub-agent (host parentId wins)', () => {
+    const data = world()
+    // kid-1 already has a host parent; a link must not move it.
+    const tree = buildTree({ ...data, links: { 'kid-1': 'session-b' } })
+    const a = tree[0].top.find((n) => n.id === 'session-a')
+    const b = tree[0].top.find((n) => n.id === 'session-b')
+    assert.ok(a.children.some((c) => c.id === 'kid-1'))
+    assert.ok(!b.children.some((c) => c.id === 'kid-1'))
+  })
+
+  it('links: filter keeps a matching child even when its branch stays nested', () => {
+    const data = world()
+    const tree = buildTree({ ...data, links: { 'session-b': 'session-a' }, filter: 'alpha second' })
+    assert.equal(tree.length, 1)
+    assert.deepEqual(tree[0].top[0].children.map((c) => c.id), ['session-b'])
+  })
 })
 
 describe('string tables', () => {
