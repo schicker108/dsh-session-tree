@@ -33,11 +33,13 @@ full-width, with a button to put it back in the sidebar.
 
 - Workspace → sessions → sub-sessions, nested to any depth. The first 7 sessions of a workspace are shown, then
   *Show N more sessions*, like the shipped list.
-- Unpinned sessions sort by **last activity, newest first** — the session you just wrote in jumps to the top the
-  moment the message lands (the same live push the spinner rides on). Pinned ones keep their places at the head.
-- A count badge on every session that has sub-sessions, the time since it was last updated, ★ for pinned, and a
-  highlight on the session open in the main view. A session that is working shows a small spinner (a collapsed parent
-  shows it while anything inside it is working); when the answer is done it turns back into the plain dot.
+- Unpinned sessions sort by their **branch timestamp, newest first** — the session's own activity or the freshest
+  activity of anything inside it. Write in a sub-session and its parent rises with it; move a busy session under an
+  idle one and the whole branch moves to its new place at once. Pinned ones keep their places at the head.
+- A count badge on every session that has sub-sessions, ★ for pinned, and a highlight on the session open in the main view.
+  A session that is working shows a small spinner (a collapsed parent shows it while anything inside it is working);
+  when the answer is done the row turns to a **green dot** until you open it. Every row — every depth, sidebar and page —
+  carries the time of its branch's newest activity, refreshed live as messages land.
 - Right-click a session: **Open · Rename… · Pin / Unpin · Archive / Unarchive · Add sub-session… ·
   Add sub-session with a summary… · Move under… ·
   Copy session ID · Delete permanently…**
@@ -208,7 +210,7 @@ where noted.
 
 | Check | Result |
 |---|---|
-| Unit tests (`npm test`) — file logic for delete, for the sub-session link file (record / move / detach / prune) and for knowledge digests (caps, clipping, path safety), HTTP rules (link, move and knowledge routes), ghost hiding and startup sweep, tree building with plugin links (nesting, cycle refusal, re-parent guard, filter, move candidates, last-active-first order), briefing text, rename/sub-session/move wiring, string tables (same keys and `{placeholders}` in en / de / zh, no missing or dead key), no BOM or double-encoded text, standalone package rules, host entry as DSH loads it (5 routes + sweep, incl. an empty home), headless sidebar rendering (empty DSH, loading, first session, sub-sessions, spinner, rail) | 113 / 113 pass |
+| Unit tests (`npm test`) — file logic for delete, for the sub-session link file (record / move / detach / prune) and for knowledge digests (caps, clipping, path safety), HTTP rules (link, move and knowledge routes), ghost hiding and startup sweep, tree building with plugin links (nesting, cycle refusal, re-parent guard, filter, move candidates, branch-timestamp order, done marks via the running→idle store), briefing text, rename/sub-session/move wiring, string tables (same keys and `{placeholders}` in en / de / zh, no missing or dead key), no BOM or double-encoded text, standalone package rules, host entry as DSH loads it (5 routes + sweep, incl. an empty home), headless sidebar rendering (empty DSH, loading, first session, sub-sessions, spinner, rail) | 118 / 118 pass |
 | The packed tarball, extracted into an empty folder with no `node_modules` above it: modules import, `doctor` passes on an empty and on a missing DSH home, plan / delete / sweep behave on an empty home, the first session can be deleted once it exists | yes |
 | Spinner while a session works, plain dot when it is done (watched live: spinner for ~5 s, then the dot) | yes |
 | **Sidebar tree** replaces the shipped list (all 3 workspaces, counts, nesting, time labels, 0 console errors) | yes |
@@ -236,7 +238,9 @@ All session-menu actions were confirmed in the running GUI on 2026-12-21: Rename
 Add sub-session with a summary…, Move under… / Remove from sub-sessions, and the live last-active-first
 re-ordering; the host calls they make (`session.rename`, `session.fork`, `session.create`, `session.prompt`) are
 the shipped UI's own. The scripted (Playwright) path stays impossible — the routes sit behind the launch-token
-auth gate — and the knowledge briefing's *quality* deserves a human read per session. What could not be verified here:
+auth gate — and the knowledge briefing's *quality* deserves a human read per session. The 0.4.0 changes
+(branch-timestamp sorting and labels, the green finished-answer dot) are unit-tested and await their first
+real-GUI click the same way. What could not be verified here:
 
 - Grandchildren (a sub-session that has sub-sessions of its own) on a live system: none exist on this machine. They
   are covered by unit tests, and the plan code is the same recursion that handled the child level live.

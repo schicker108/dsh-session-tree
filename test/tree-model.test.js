@@ -7,6 +7,7 @@ let buildTree
 let moveCandidates
 let buildBriefing
 let workspaceIdFor
+let doneStore
 let dictionaries
 let clientSource
 
@@ -30,6 +31,7 @@ before(async () => {
   moveCandidates = (...args) => JSON.parse(JSON.stringify(module.__test.moveCandidates(...args)))
   buildBriefing = (...args) => module.__test.buildBriefing(...args)
   workspaceIdFor = (...args) => module.__test.workspaceIdFor(...args)
+  doneStore = module.__test.doneStore
   dictionaries = JSON.parse(JSON.stringify(module.__test.dictionaries))
 })
 
@@ -227,6 +229,70 @@ describe('tree order (last active first)', () => {
     data.sessions.byId['session-a'] = row('session-a', { displayTitle: 'Alpha root', updatedAt: 999 })
     const tree = buildTree({ ...data, pinned: ['session-b'] })
     assert.deepEqual(tree[0].top.map((n) => n.id), ['session-b', 'session-a'])
+  })
+})
+
+describe('branch timestamps (sort and label by the freshest member)', () => {
+  it('a node carries activeAt = max of its own and every descendant timestamp', () => {
+    const data = world()
+    data.sessions.byId.grandkid.updatedAt = 20
+    const a = buildTree(data)[0].top[0]
+    assert.equal(a.updatedAt, 0)
+    assert.equal(a.activeAt, 20)
+    // kid-1 (own 5) now outranks kid-2 (own 9), because kid-1's branch holds the activity.
+    assert.deepEqual(a.children.map((c) => c.id), ['kid-1', 'kid-2'])
+    const leaf = buildTree(data)[0].top.find((n) => n.id === 'session-b')
+    assert.equal(leaf.activeAt, leaf.updatedAt, 'a leaf uses its own timestamp')
+  })
+
+  it('moving a busy session under an idle parent lifts the whole branch to the top', () => {
+    const data = world()
+    for (const idle of ['kid-1', 'kid-2', 'grandkid']) data.sessions.byId[idle].updatedAt = 0
+    data.sessions.byId['session-a'].updatedAt = 1
+    data.sessions.byId['session-b'].updatedAt = 8
+    assert.deepEqual(buildTree(data)[0].top.map((n) => n.id), ['session-b', 'session-a'])
+    // Move Beta's busy root under Alpha's idle session-a (link = the move).
+    data.sessions.byId['session-c'].updatedAt = 70
+    const moved = buildTree({ ...data, links: { 'session-c': 'session-b2' } })
+    assert.deepEqual(moved[0].top.map((n) => n.id), ['session-b', 'session-a'], 'a link to a non-existent parent changes nothing')
+    const tree = buildTree({ ...data, links: { 'session-c': 'session-a' } })
+    assert.deepEqual(tree[0].top.map((n) => n.id), ['session-a', 'session-b'], 'session-a now leads with its branch time 70')
+    assert.equal(tree[0].top[0].activeAt, 70)
+    assert.deepEqual(tree[0].top[0].children.map((c) => c.id), ['session-c', 'kid-1', 'kid-2'], 'the moved-in busy child leads the existing ones')
+    assert.equal(tree[1].total, 0, 'the moved session left its old workspace list')
+  })
+
+  it('pinned still leads, and the fresh branch order survives a pin', () => {
+    const data = world()
+    data.sessions.byId.grandkid.updatedAt = 40
+    data.sessions.byId['session-b'].updatedAt = 8
+    const tree = buildTree({ ...data, pinned: ['session-b'] })
+    assert.deepEqual(tree[0].top.map((n) => n.id), ['session-b', 'session-a'])
+  })
+})
+
+describe('done marks (an answer finished while you were away)', () => {
+  it('buildTree flags the ids it is given', () => {
+    const tree = buildTree({ ...world(), done: ['session-b'] })
+    assert.equal(tree[0].top.find((n) => n.id === 'session-b').done, true)
+    assert.equal(tree[0].top.find((n) => n.id === 'session-a').done, false)
+  })
+
+  it('sync goes running → idle → marked; opening, re-running or vanishing clears it', () => {
+    const one = (extra = {}) => ({ byId: { 'session-x': { id: 'session-x', running: false, ...extra } } })
+    doneStore.sync(one({ running: true }))
+    assert.equal(doneStore.get().has('session-x'), false, 'still working: nothing to mark')
+    doneStore.sync(one())
+    assert.equal(doneStore.get().has('session-x'), true, 'running → idle: marked')
+    doneStore.sync(one())
+    assert.equal(doneStore.get().has('session-x'), true, 'idempotent across repeats')
+    doneStore.sync(one({ retainedBy: { mainView: 1 } }))
+    assert.equal(doneStore.get().has('session-x'), false, 'opened in the main view: cleared')
+    doneStore.sync(one({ running: true }))
+    doneStore.sync(one())
+    assert.equal(doneStore.get().has('session-x'), true, 'a second finished answer marks again')
+    doneStore.sync({ byId: {} })
+    assert.equal(doneStore.get().has('session-x'), false, 'a gone session leaves the set')
   })
 })
 

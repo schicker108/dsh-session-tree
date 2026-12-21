@@ -29,6 +29,7 @@ window.__ModuleLoader__.load({
     const LINKS_URL = '/session-tree/links'
     const LINK_URL = '/session-tree/link'
     const KNOWLEDGE_URL = '/session-tree/knowledge'
+    const DONE_KEY = 'session-tree.done.v1'
     const UI_KEY = 'session-tree.ui.v1'
     const LIST_LIMIT = 8
 
@@ -60,6 +61,8 @@ window.__ModuleLoader__.load({
       'move.none': 'No other session could take it as a sub-session.',
       'move.confirm': 'Move',
       'move.pending': 'Moving…',
+      'time.branch': 'Newest activity in this branch',
+      'row.done': 'Answer finished — not opened yet',
       'menu.subsessionSummary': 'Add sub-session with a summary…',
       'error.briefing': 'The sub-session was created, but its briefing could not be sent: {message}',
       'menu.delete': 'Delete permanently…',
@@ -137,6 +140,8 @@ window.__ModuleLoader__.load({
       'move.none': 'Es gibt keine Sitzung, unter die diese passen würde.',
       'move.confirm': 'Verschieben',
       'move.pending': 'Verschieben…',
+      'time.branch': 'Neueste Aktivität in diesem Zweig',
+      'row.done': 'Antwort fertig — noch nicht geöffnet',
       'menu.subsessionSummary': 'Untersitzung mit Zusammenfassung hinzufügen…',
       'error.briefing': 'Die Untersitzung wurde erstellt, aber ihre Zusammenfassung konnte nicht gesendet werden: {message}',
       'menu.delete': 'Endgültig löschen…',
@@ -214,6 +219,8 @@ window.__ModuleLoader__.load({
       'move.none': '没有其他会话可以容纳它。',
       'move.confirm': '移动',
       'move.pending': '移动中…',
+      'time.branch': '此分支中最近的活动',
+      'row.done': '回答已完成 — 尚未打开',
       'menu.subsessionSummary': '添加带摘要的子会话…',
       'error.briefing': '子会话已创建，但其摘要未能发送：{message}',
       'menu.delete': '永久删除…',
@@ -292,6 +299,7 @@ window.__ModuleLoader__.load({
 .st-row[data-archived="true"] .st-rowname{color:var(--dsw-alias-label-tertiary)}
 .st-row[data-sub="true"] .st-rowname{color:var(--dsw-alias-label-secondary)}
 .st-dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-label-dimmed,#8b949e);opacity:.45}
+.st-dot-done{background:var(--dsw-alias-state-success-primary,#3fb950);opacity:1}
 .st-spin{flex:none;box-sizing:border-box;width:11px;height:11px;margin:0 -2px;border:1.6px solid var(--dsw-alias-border-l1,rgba(128,128,128,.35));border-top-color:var(--dsw-alias-state-business-primary,#4c8dff);border-radius:50%;animation:st-spin .9s linear infinite}
 @keyframes st-spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.st-spin{animation:none;border-top-color:var(--dsw-alias-state-success-primary,#3fb950)}}
@@ -367,7 +375,8 @@ window.__ModuleLoader__.load({
      * With a filter, a session is kept when it matches (then all its sub-sessions stay) or when
      * a descendant matches (then only the matching branch stays).
      */
-    function buildTree({ workspaces, sessions, archived = [], pinned = [], filter = '', links = {} }) {
+    function buildTree({ workspaces, sessions, archived = [], pinned = [], filter = '', links = {}, done = [] }) {
+      const doneSet = new Set(done)
       const byId = (sessions && sessions.byId) || {}
       const childrenOf = new Map()
       for (const id of Object.keys(byId)) {
@@ -400,9 +409,8 @@ window.__ModuleLoader__.load({
         childrenOf.get(parentId).push(childId)
       }
       const titleOf = (id) => byId[id].displayTitle || id
-      for (const list of childrenOf.values()) {
-        list.sort((a, b) => (byId[b].updatedAt || 0) - (byId[a].updatedAt || 0) || titleOf(a).localeCompare(titleOf(b)))
-      }
+      // Sibling order is NOT decided here: it uses each branch's freshest member, which only
+      // the assembled nodes know — see the sort inside make().
       const archivedSet = new Set(archived)
       const pinRank = new Map(pinned.map((id, index) => [id, index]))
       const needle = String(filter || '').trim().toLowerCase()
@@ -415,6 +423,13 @@ window.__ModuleLoader__.load({
         const next = new Set(trail).add(id)
         const children = (childrenOf.get(id) || []).map((child) => make(child, next, keepAll)).filter(Boolean)
         if (!keepAll && children.length === 0) return null
+        // The branch's timestamp: its own activity or the freshest activity of anything inside it.
+        // Sorting (and the time label) uses this, so a session stays where its work is — moving a
+        // busy session under an idle parent lifts the whole branch, and vice versa.
+        children.sort((a, b) => b.activeAt - a.activeAt || a.title.localeCompare(b.title))
+        const updatedAt = Number(row.updatedAt) || 0
+        let activeAt = updatedAt
+        for (const child of children) if (child.activeAt > activeAt) activeAt = child.activeAt
         return {
           id,
           title,
@@ -424,7 +439,10 @@ window.__ModuleLoader__.load({
           running: row.running === true,
           // Working itself, or somewhere below it: lets a collapsed parent still show the spinner.
           anyRunning: row.running === true || children.some((child) => child.anyRunning),
-          updatedAt: Number(row.updatedAt) || 0,
+          updatedAt,
+          activeAt,
+          // An answer finished since the session was last opened (edge-detected running → idle).
+          done: doneSet.has(id),
           selected: Boolean(row.retainedBy && row.retainedBy.mainView > 0),
           archived: archivedSet.has(id),
           pinned: pinRank.has(id),
@@ -440,17 +458,18 @@ window.__ModuleLoader__.load({
         const archivedNodes = []
         // Linked children render under their link parent, not beside it.
         const ids = workspace.sessionIds.filter((id) => byId[id] && !byId[id].parentId && !linkParentOf.has(id) && !(byId[id].blank && !byId[id].running))
-        // Pinned keep their places at the head; everything else is newest activity first.
-        // updatedAt moves the moment a message is written and the session store pushes the
-        // new list, so the row re-orders itself while you work — no polling involved.
-        ids.sort((a, b) =>
-          (pinRank.has(a) ? pinRank.get(a) : Infinity) - (pinRank.has(b) ? pinRank.get(b) : Infinity)
-          || (Number(byId[b].updatedAt) || 0) - (Number(byId[a].updatedAt) || 0)
-          || titleOf(a).localeCompare(titleOf(b)))
         for (const id of ids) {
           const node = make(id, new Set(), false)
           if (node) (node.archived ? archivedNodes : top).push(node)
         }
+        // Pinned keep their places at the head; everything else sorts by its BRANCH timestamp —
+        // the node's own activity or the freshest activity of any session inside it. A message
+        // lands, the store pushes, and the branch moves as one.
+        top.sort((a, b) =>
+          (pinRank.has(a.id) ? pinRank.get(a.id) : Infinity) - (pinRank.has(b.id) ? pinRank.get(b.id) : Infinity)
+          || b.activeAt - a.activeAt
+          || a.title.localeCompare(b.title))
+        archivedNodes.sort((a, b) => b.activeAt - a.activeAt || a.title.localeCompare(b.title))
         if (needle !== '' && top.length === 0 && archivedNodes.length === 0) continue
         result.push({
           id: workspace.workspaceId,
@@ -699,6 +718,44 @@ window.__ModuleLoader__.load({
           return body
         },
       }
+    })()
+
+    // ───────────────────────────── finished answers ─────────────────────────────
+    /**
+     * Remembers sessions whose answer FINISHED while you were not looking at them:
+     * a session seen running in one list snapshot and idle in the next earns a green dot.
+     * The mark clears when you open the session (it is retained by the main view), when it
+     * starts working again, or when it disappears. Survives a reload via localStorage.
+     */
+    const doneStore = (() => {
+      let running = new Set()
+      let done = new Set()
+      try {
+        const raw = JSON.parse(window.localStorage.getItem(DONE_KEY) || 'null')
+        if (Array.isArray(raw)) done = new Set(raw.filter((id) => typeof id === 'string'))
+      } catch { /* private mode or corrupt value: start without marks */ }
+      const listeners = new Set()
+      /** Fold one session-list snapshot in. Idempotent, so every view may call it on every change. */
+      function sync(sessions) {
+        const byId = (sessions && sessions.byId) || {}
+        const nowRunning = new Set(Object.keys(byId).filter((id) => byId[id].running === true))
+        const opened = new Set(Object.keys(byId).filter((id) => byId[id].retainedBy && byId[id].retainedBy.mainView > 0))
+        let changed = false
+        for (const id of running) {
+          if (nowRunning.has(id) || opened.has(id) || !byId[id]) continue
+          if (!done.has(id)) { done.add(id); changed = true }
+        }
+        for (const id of [...done]) {
+          if (!byId[id] || nowRunning.has(id) || opened.has(id)) { done.delete(id); changed = true }
+        }
+        running = nowRunning
+        if (changed) {
+          done = new Set(done) // a fresh reference so useSyncExternalStore sees the change
+          try { window.localStorage.setItem(DONE_KEY, JSON.stringify([...done])) } catch { /* ignore */ }
+          listeners.forEach((l) => l())
+        }
+      }
+      return { sync, get: () => done, subscribe: (l) => { listeners.add(l); return () => listeners.delete(l) } }
     })()
 
     // ───────────────────────────── rename ─────────────────────────────
@@ -1230,16 +1287,19 @@ window.__ModuleLoader__.load({
               Chevron(open),
             )
             : h('span', { className: 'st-chev', 'aria-hidden': 'true' }),
-          // Spinner while the session (or, when collapsed, something inside it) is working; the plain dot once it is done.
+          // Spinner while the session (or, when collapsed, something inside it) is working;
+          // a green dot for an answer that finished while you were elsewhere; the plain dot otherwise.
           node.running || (!open && node.anyRunning)
             ? h('span', { className: 'st-spin', role: 'img', 'aria-label': t('row.running'), title: t('row.running') })
-            : h('span', { className: 'st-dot' }),
+            : node.done
+              ? h('span', { className: 'st-dot st-dot-done', role: 'img', 'aria-label': t('row.done'), title: t('row.done') })
+              : h('span', { className: 'st-dot' }),
           h('span', { className: 'st-rowname', title: node.title }, node.title),
           node.pinned ? h('span', { className: 'st-pin', title: t('row.pinned') }, '★') : null,
           node.descendants > 0
             ? h('span', { className: 'st-badge', title: t('row.sub', { count: node.descendants }) }, node.descendants)
             : null,
-          compact && depth === 0 && ctx.time ? h('span', { className: 'st-time' }, ctx.time(node)) : null,
+          ctx.time ? h('span', { className: 'st-time', title: t('time.branch') }, ctx.time(node)) : null,
           !compact && node.top
             ? h(
               'button',
@@ -1265,6 +1325,7 @@ window.__ModuleLoader__.load({
       const sessions = useStore(ctx.sessions.list)
       const uiState = useSyncExternalStore(ui.subscribe, ui.get)
       const links = useSyncExternalStore(linkStore.subscribe, linkStore.get)
+      const now = useNow(60000)
       const [filter, setFilter] = useState('')
       const [menu, setMenu] = useState(null)
       const [notice, setNotice] = useState(null)
@@ -1294,14 +1355,17 @@ window.__ModuleLoader__.load({
         setMenu({ id: node.id, x, y, items })
       }, [ctx, sessions, links, workspaces])
 
+      const doneSet = useSyncExternalStore(doneStore.subscribe, doneStore.get)
+      useEffect(() => { doneStore.sync(sessions) }, [sessions])
       const tree = useMemo(
-        () => buildTree({ workspaces, sessions, archived: workspaces.archivedSessionIds, pinned: workspaces.pinnedSessionIds, filter, links }),
-        [workspaces, sessions, filter, links],
+        () => buildTree({ workspaces, sessions, archived: workspaces.archivedSessionIds, pinned: workspaces.pinnedSessionIds, filter, links, done: [...doneSet] }),
+        [workspaces, sessions, filter, links, doneSet],
       )
       const rowCtx = useMemo(() => ({
         open: (node) => ctx.open(node.id),
         remove: (node) => controller.request(node.id, node.title),
-      }), [ctx])
+        time: (node) => agoLabel(node.activeAt ?? node.updatedAt, now),
+      }), [ctx, now])
 
       const loading = workspaces.phase !== 'ready' || sessions.phase !== 'ready'
       const filtering = filter.trim() !== ''
@@ -1451,9 +1515,11 @@ window.__ModuleLoader__.load({
         return () => clearTimeout(id)
       }, [notice])
 
+      const doneSet = useSyncExternalStore(doneStore.subscribe, doneStore.get)
+      useEffect(() => { doneStore.sync(sessions) }, [sessions])
       const tree = useMemo(
-        () => buildTree({ workspaces, sessions, archived: workspaces.archivedSessionIds, pinned: workspaces.pinnedSessionIds, filter, links }),
-        [workspaces, sessions, filter, links],
+        () => buildTree({ workspaces, sessions, archived: workspaces.archivedSessionIds, pinned: workspaces.pinnedSessionIds, filter, links, done: [...doneSet] }),
+        [workspaces, sessions, filter, links, doneSet],
       )
 
       const archive = useCallback(async (node) => {
@@ -1474,7 +1540,7 @@ window.__ModuleLoader__.load({
         compact: true,
         open: (node) => host.open(node.id),
         remove: (node) => controller.request(node.id, node.title),
-        time: (node) => agoLabel(node.updatedAt, now),
+        time: (node) => agoLabel(node.activeAt ?? node.updatedAt, now),
       }), [now])
 
       const openRowMenu = useCallback(({ node, x, y }) => {
@@ -1771,8 +1837,8 @@ window.__ModuleLoader__.load({
           return unmountSidebar
         })
       },
-      /** Test hook: the pure pieces — tree builder, move candidates, briefing text, workspace lookup — and the string tables. */
-      __test: { buildTree, moveCandidates, buildBriefing, workspaceIdFor, dictionaries: { en, de, zh }, SidebarBrowser, host },
+      /** Test hook: the pure pieces — tree builder, move candidates, briefing text, workspace lookup, done tracking — and the string tables. */
+      __test: { buildTree, moveCandidates, buildBriefing, workspaceIdFor, doneStore, dictionaries: { en, de, zh }, SidebarBrowser, host },
     }
   },
 })
