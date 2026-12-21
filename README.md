@@ -229,15 +229,17 @@ where noted.
 | Expanded sessions and collapsed workspaces survive a page reload | yes |
 | Dark theme; 390 px wide (no horizontal overflow, long titles truncate) | ok |
 | Plugin detail page (description, preview image, 1 running component) | ok |
+| **Move under…**, **Add sub-session with a summary…** and the live **last-active-first** re-ordering — confirmed in the running GUI by the user, 2026-12-21 | yes |
 
 **Not verified live:**
 
-- **Rename…, Add sub-session…, Add sub-session with a summary…, Move under… / Remove from sub-sessions on a real
-  click** (the 2026-12-15 live pass predates them). The host calls they make (`session.rename`, `session.fork`,
-  `session.create`, `session.prompt`) are the shipped UI's own, and the tree logic, link file, knowledge digest,
-  delete cascade and menu wiring are covered by the 113 unit tests, but an end-to-end click was not exercised in
-  the browser as of this writing (the running GUI is behind its launch-token auth gate). The knowledge briefing's
-  *quality* also needs a human read on a real session.
+- **Rename… and Add sub-session… (the fork) on a real click** (the 2026-12-15 live pass predates them). The host
+  calls they make (`session.rename`, `session.fork`) are the shipped UI's own, and the tree logic, link file,
+  delete cascade and menu wiring are covered by the 113 unit tests.
+- *Move under…*, *Add sub-session with a summary…* and the last-active-first re-ordering were **confirmed in the
+  running GUI by the user on 2026-12-21** (hard refresh, tree menu, typed message jumping its session to the top).
+  The knowledge briefing's *quality* also deserves a human read per session. *Remove from sub-sessions* had no
+  reported click yet; the routes stay behind the launch-token auth gate, so a scripted click remains impossible.
 - Grandchildren (a sub-session that has sub-sessions of its own) on a live system: none exist on this machine. They
   are covered by unit tests, and the plan code is the same recursion that handled the child level live.
 - The case where *Stop and delete* cannot stop the work (unit-tested with fakes only).
