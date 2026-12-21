@@ -4,6 +4,9 @@ import { before, describe, it } from 'node:test'
 import vm from 'node:vm'
 
 let buildTree
+let moveCandidates
+let buildBriefing
+let workspaceIdFor
 let dictionaries
 let clientSource
 
@@ -24,6 +27,9 @@ before(async () => {
   // The builder runs in a vm realm, so its arrays have a foreign prototype; a JSON round trip
   // hands the assertions plain same-realm values.
   buildTree = (input) => JSON.parse(JSON.stringify(module.__test.buildTree(input)))
+  moveCandidates = (...args) => JSON.parse(JSON.stringify(module.__test.moveCandidates(...args)))
+  buildBriefing = (...args) => module.__test.buildBriefing(...args)
+  workspaceIdFor = (...args) => module.__test.workspaceIdFor(...args)
   dictionaries = JSON.parse(JSON.stringify(module.__test.dictionaries))
 })
 
@@ -179,6 +185,86 @@ describe('buildTree', () => {
     const tree = buildTree({ ...data, links: { 'session-b': 'session-a' }, filter: 'alpha second' })
     assert.equal(tree.length, 1)
     assert.deepEqual(tree[0].top[0].children.map((c) => c.id), ['session-b'])
+  })
+})
+
+describe('moveCandidates (what the move dialog may offer)', () => {
+  it('offers ordinary sessions; never self, never a linked descendant, never a host sub-agent row', () => {
+    const data = world()
+    const cands = moveCandidates('session-a', data.sessions, { 'session-b': 'session-a' }, [])
+    assert.deepEqual(cands.map((c) => c.id), ['session-c'])
+  })
+
+  it('excludes the whole linked subtree, not just the direct child', () => {
+    const data = world()
+    const cands = moveCandidates('session-a', data.sessions, { 'session-b': 'session-a', 'session-c': 'session-b' }, [])
+    assert.deepEqual(cands, [])
+  })
+
+  it('excludes archived and idle-blank rows, and orders the rest by title', () => {
+    const data = world()
+    data.sessions.byId['session-z'] = row('session-z', { displayTitle: 'Zeta top' })
+    data.sessions.byId['session-blank'] = row('session-blank', { blank: true })
+    const cands = moveCandidates('session-a', data.sessions, {}, ['session-c'])
+    assert.deepEqual(cands.map((c) => c.title), ['Alpha second', 'Zeta top'])
+  })
+})
+
+describe('tree order (last active first)', () => {
+  it('orders unpinned sessions newest-activity first and re-orders when activity lands', () => {
+    const data = world()
+    data.sessions.byId['session-b'] = row('session-b', { displayTitle: 'Alpha second', updatedAt: 50 })
+    data.sessions.byId['session-a'] = row('session-a', { displayTitle: 'Alpha root', updatedAt: 9 })
+    assert.deepEqual(buildTree(data)[0].top.map((n) => n.id), ['session-b', 'session-a'])
+    // A message lands in the older session: the row moves to the top by itself.
+    data.sessions.byId['session-a'].updatedAt = 60
+    assert.deepEqual(buildTree(data)[0].top.map((n) => n.id), ['session-a', 'session-b'])
+  })
+
+  it('keeps pinned sessions first even when others were more recently active', () => {
+    const data = world()
+    data.sessions.byId['session-b'] = row('session-b', { displayTitle: 'Alpha second', updatedAt: 1 })
+    data.sessions.byId['session-a'] = row('session-a', { displayTitle: 'Alpha root', updatedAt: 999 })
+    const tree = buildTree({ ...data, pinned: ['session-b'] })
+    assert.deepEqual(tree[0].top.map((n) => n.id), ['session-b', 'session-a'])
+  })
+})
+
+describe('briefing for an empty sub-session', () => {
+  it('names the parent, lists turns and tasks, and tells the child to wait for the request', () => {
+    const text = buildBriefing('session-p', 'Plugin work', {
+      found: true,
+      title: 'Plugin work',
+      workingDirectory: 'D:\\proj',
+      goal: 'ship it',
+      turns: [{ prompt: 'do it', response: 'done' }, { prompt: 'more', response: '' }],
+      todos: [{ content: 'docs', status: 'completed' }],
+      todosTruncated: 3,
+    })
+    assert.match(text, /sub-session of the session "Plugin work"/)
+    assert.match(text, /Parent session id: session-p/)
+    assert.match(text, /Parent workspace folder: D:\\proj/)
+    assert.match(text, /Parent goal: ship it/)
+    assert.match(text, /1\. User: do it/)
+    assert.match(text, /Assistant: done/)
+    assert.match(text, /- \[completed\] docs/)
+    assert.match(text, /and 3 more/)
+    assert.match(text, /wait for the user's request/)
+  })
+
+  it('still works when the host has no knowledge: the title from the list is enough', () => {
+    const text = buildBriefing('session-p', 'Only title', null)
+    assert.match(text, /"Only title"/)
+    assert.doesNotMatch(text, /Parent goal:/)
+    assert.doesNotMatch(text, /Tasks the parent/)
+  })
+})
+
+describe('workspaceIdFor', () => {
+  it('finds the owning workspace of any top-level id, undefined for unknown ones', () => {
+    const data = world()
+    assert.equal(workspaceIdFor(data.workspaces, 'session-c'), 'w2')
+    assert.equal(workspaceIdFor(data.workspaces, 'nobody'), undefined)
   })
 })
 

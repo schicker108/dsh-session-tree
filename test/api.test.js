@@ -5,9 +5,10 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, before, beforeEach, describe, it } from 'node:test'
 
-import { createApi, DELETE_ROUTE, INTENT_HEADER, LINK_INTENT_VALUE, LINK_ROUTE, LINKS_ROUTE, PLAN_ROUTE } from '../api.js'
+import { createApi, DELETE_ROUTE, INTENT_HEADER, KNOWLEDGE_ROUTE, LINK_INTENT_VALUE, LINK_ROUTE, LINKS_ROUTE, PLAN_ROUTE } from '../api.js'
 import { createSessionStore } from '../delete-core.js'
 import { createLinkStore } from '../links-core.js'
+import { createKnowledgeSource } from '../knowledge-core.js'
 
 const U = (n) => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`
 const top = (n) => `session-${U(n)}`
@@ -15,6 +16,7 @@ const top = (n) => `session-${U(n)}`
 let home
 let store
 let links
+let knowledge
 let events
 let activity // sessionId -> activity array
 let registry
@@ -67,6 +69,7 @@ function makeApi({ withRegistry = true } = {}) {
   return createApi({
     store,
     links,
+    knowledge,
     getRegistry: () => (withRegistry ? registry : undefined),
     activityOf: async (id) => {
       if (activity.get(id) instanceof Error) throw activity.get(id)
@@ -82,6 +85,7 @@ before(async () => {
   home = await mkdtemp(path.join(os.tmpdir(), 'session-tree-api-'))
   store = createSessionStore({ home })
   links = createLinkStore({ home })
+  knowledge = createKnowledgeSource({ home })
 })
 
 after(async () => {
@@ -408,6 +412,22 @@ describe('links', () => {
     assert.deepEqual((await getLinks(api)).json.links, { [top(81)]: top(80) })
   })
 
+  it('move:true re-parents and detaches where the plain add would refuse', async () => {
+    const api = makeApi()
+    await addLink(api, { parentId: top(90), childId: top(91) })
+    await addLink(api, { parentId: top(90), childId: top(92) })
+    assert.equal((await addLink(api, { parentId: top(92), childId: top(91), move: true })).code, 200, '91 under 92')
+    assert.deepEqual((await getLinks(api)).json.links, { [top(91)]: top(92), [top(92)]: top(90) })
+    assert.equal((await addLink(api, { parentId: null, childId: top(91), move: true })).code, 200, 'detach')
+    assert.deepEqual((await getLinks(api)).json.links, { [top(92)]: top(90) })
+    assert.equal((await addLink(api, { parentId: top(92), childId: top(90), move: true })).code, 400, 'would close a cycle')
+  })
+
+  it('move without a child id is a 400', async () => {
+    const api = makeApi()
+    assert.equal((await addLink(api, { parentId: null, move: true })).code, 400)
+  })
+
   it('plan lists a linked sub-session inside the subtree', async () => {
     await seed(top(300))
     await seed(top(301))
@@ -440,5 +460,34 @@ describe('links', () => {
     assert.notEqual(await store.folderOf(top(321)), null, 'its link parent is a different session, untouched')
     assert.notEqual(await store.folderOf(top(322)), null, 'an unrelated session is untouched')
     assert.deepEqual((await getLinks(makeApi())).json.links, {}, 'the child link was pruned')
+  })
+})
+
+describe('knowledge', () => {
+  const getKnowledge = async (api, url) => {
+    const res = makeRes()
+    await api.knowledgeHandler(makeReq({ method: 'GET', url }), res)
+    return res
+  }
+
+  it('answers GET only and demands a validated sessionId', async () => {
+    const api = makeApi()
+    const post = makeRes()
+    await api.knowledgeHandler(makeReq({ method: 'POST', url: KNOWLEDGE_ROUTE }), post)
+    assert.equal(post.code, 405)
+    assert.equal((await getKnowledge(api, KNOWLEDGE_ROUTE)).code, 400, 'no id')
+    assert.equal((await getKnowledge(api, `${KNOWLEDGE_ROUTE}?sessionId=../etc`)).code, 400, 'path-shaped id')
+  })
+
+  it('404 without a cache file, 200 with the digest when one exists', async () => {
+    const api = makeApi()
+    assert.equal((await getKnowledge(api, `${KNOWLEDGE_ROUTE}?sessionId=${top(400)}`)).code, 404)
+    await seed(top(401))
+    const file = path.join(home, 'storages', 'session_projcache', 'sessions', `${top(401)}.json`)
+    await writeFile(file, JSON.stringify({ record: { rows: { title: { val: 'Parent' }, turnOutline: { val: { turns: [{ prompt: 'do', response: 'did' }] } } } } }))
+    const res = await getKnowledge(api, `${KNOWLEDGE_ROUTE}?sessionId=${top(401)}`)
+    assert.equal(res.code, 200)
+    assert.equal(res.json.knowledge.title, 'Parent')
+    assert.deepEqual(res.json.knowledge.turns, [{ prompt: 'do', response: 'did' }])
   })
 })

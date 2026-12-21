@@ -90,6 +90,35 @@ describe('link store', () => {
   })
 })
 
+describe('move (manual re-parenting)', () => {
+  it('re-parents a linked child: the new parent replaces the old one', async () => {
+    await links.add(A, B)
+    const map = await links.move(C, B)
+    assert.deepEqual(map, { [B]: C })
+    assert.deepEqual((await links.load()).links, { [B]: C })
+  })
+
+  it('moves a top-level session under a parent without a prior link', async () => {
+    assert.deepEqual(await links.move(A, B), { [B]: A })
+  })
+
+  it('detaches with a null parent; a second detach changes nothing, the moved node keeps its own children', async () => {
+    await links.add(A, B)
+    await links.add(B, C)
+    assert.deepEqual(await links.move(null, B), { [C]: B })
+    assert.deepEqual(await links.move(null, B), { [C]: B })
+  })
+
+  it('refuses a self-move, bad ids and moving under one of its own descendants', async () => {
+    await assert.rejects(() => links.move(A, A), /own sub-session/)
+    await assert.rejects(() => links.move(null, 'nope'), /session id/)
+    await assert.rejects(() => links.move('not-an-id', B), /session ids/)
+    await links.add(A, B)
+    await links.add(B, C)
+    await assert.rejects(() => links.move(C, A), /move would create a cycle/)
+  })
+})
+
 describe('expandPlanned (delete follows plugin links)', () => {
   const seed = async (id, children = []) => {
     const folder = path.join(home, 'sessions', '--A--', id)

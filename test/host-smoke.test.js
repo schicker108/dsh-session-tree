@@ -61,14 +61,24 @@ after(async () => {
 })
 
 describe('host entry as DSH loads it', () => {
-  it('asks for the two services it needs and registers all four routes plus the startup sweep', () => {
+  it('asks for the two services it needs and registers all five routes plus the startup sweep', () => {
     const host = fakeHost()
     apply(host.ctx)
     assert.deepEqual(host.ctx.injected, ['webServer', 'workspaceRegistry'])
-    assert.deepEqual(host.routes.map((r) => [r.kind, r.path]), [['exact', '/session-tree/plan'], ['exact', '/session-tree/delete'], ['exact', '/session-tree/links'], ['exact', '/session-tree/link']])
+    assert.deepEqual(host.routes.map((r) => [r.kind, r.path]), [['exact', '/session-tree/plan'], ['exact', '/session-tree/delete'], ['exact', '/session-tree/links'], ['exact', '/session-tree/link'], ['exact', '/session-tree/knowledge']])
     assert.ok(host.routes.every((r) => typeof r.handler === 'function'))
-    assert.deepEqual(host.effects, ['session-tree: plan route', 'session-tree: delete route', 'session-tree: links route', 'session-tree: link route', 'session-tree: startup sweep'])
+    assert.deepEqual(host.effects, ['session-tree: plan route', 'session-tree: delete route', 'session-tree: links route', 'session-tree: link route', 'session-tree: knowledge route', 'session-tree: startup sweep'])
     host.dispose() // clears the sweep timer, so the test process can exit
+  })
+
+  it('serves the knowledge route through the registered handler', async () => {
+    const host = fakeHost()
+    apply(host.ctx)
+    const knowledge = host.routes.find((r) => r.path === '/session-tree/knowledge')
+    const res = response()
+    await knowledge.handler(request('/session-tree/knowledge'), res)
+    assert.equal(res.code, 400, 'no sessionId -> 400, from the real handler')
+    host.dispose()
   })
 
   it('serves a plan from $DSH_HOME through the registered handler', async () => {

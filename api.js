@@ -5,7 +5,8 @@
  *   GET  /session-tree/plan?sessionId=…   what a delete would remove (read-only)
  *   POST /session-tree/delete             { sessionId, stopActivity? } — irreversible
  *   GET  /session-tree/links              the plugin's sub-session links (read-only)
- *   POST /session-tree/link               { parentId, childId } — record a sub-session link
+ *   POST /session-tree/link               { parentId, childId, move? } — record or move a sub-session link
+ *   GET  /session-tree/knowledge?sessionId=…  a read-only digest of a session (for empty sub-sessions)
  *
  * Delete order: refuse while anything runs (unless the caller asked to stop it) →
  * remove folders + caches, leaves first → update the workspace registry through its own
@@ -17,6 +18,7 @@ export const PLAN_ROUTE = '/session-tree/plan'
 export const DELETE_ROUTE = '/session-tree/delete'
 export const LINKS_ROUTE = '/session-tree/links'
 export const LINK_ROUTE = '/session-tree/link'
+export const KNOWLEDGE_ROUTE = '/session-tree/knowledge'
 /** A non-simple request header: browsers will not send it cross-origin without a preflight we never answer. */
 export const INTENT_HEADER = 'x-session-tree-intent'
 export const INTENT_VALUE = 'delete'
@@ -69,10 +71,11 @@ function readBody(req) {
  * @param {(sessionId: string) => Promise<any[]>} deps.activityOf   running work for a session ([] = idle)
  * @param {() => any} [deps.getConnection]             the `connection` service (request trust)
  * @param {ReturnType<typeof import('./links-core.js').createLinkStore>} [deps.links]  sub-session links; absent = the link routes refuse
+ * @param {ReturnType<typeof import('./knowledge-core.js').createKnowledgeSource>} [deps.knowledge]  read-only session digests
  * @param {{ info?: Function, warn?: Function }} [deps.logger]
  * @param {(ms: number) => Promise<void>} [deps.sleep]
  */
-export function createApi({ store, getRegistry, activityOf, getConnection = () => undefined, links = null, logger = {}, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+export function createApi({ store, getRegistry, activityOf, getConnection = () => undefined, links = null, knowledge = null, logger = {}, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   const warn = (...args) => logger.warn?.(...args)
   const info = (...args) => logger.info?.(...args)
 
@@ -340,7 +343,7 @@ export function createApi({ store, getRegistry, activityOf, getConnection = () =
     }
   }
 
-  /** POST /session-tree/link — record one sub-session link (gates like the delete call). */
+  /** POST /session-tree/link — record or move one sub-session link (gates like the delete call). */
   async function linkHandler(req, res) {
     if (String(req?.method || '').toUpperCase() !== 'POST') return writeJson(res, 405, { ok: false, error: 'POST only' })
     const denied = rejection(req) || mutationRejection(req, LINK_INTENT_VALUE)
@@ -352,14 +355,40 @@ export function createApi({ store, getRegistry, activityOf, getConnection = () =
     } catch (error) {
       return writeJson(res, 400, { ok: false, error: `invalid request: ${String(error?.message || error)}` })
     }
+    const moving = body?.move === true
     try {
-      const map = await links.add(body?.parentId, body?.childId)
-      info('session-tree: linked %s under %s', body.childId, body.parentId)
+      // move:true re-parents (or detaches, parentId null); without it this is the add used by fork.
+      const map = moving
+        ? await links.move(body.parentId === undefined ? null : body.parentId, body.childId)
+        : await links.add(body?.parentId, body?.childId)
+      info('session-tree: %s %s -> %s', moving ? 'moved' : 'linked', body.childId, body.parentId ?? '(top level)')
       return writeJson(res, 200, { ok: true, links: map })
     } catch (error) {
       return writeJson(res, 400, { ok: false, error: String(error?.message || error) })
     }
   }
 
-  return { planHandler, deleteHandler, linksHandler, linkHandler, sweepDangling }
+  /** GET /session-tree/knowledge?sessionId=… — what an empty sub-session may know about this session. */
+  async function knowledgeHandler(req, res) {
+    if (String(req?.method || 'GET').toUpperCase() !== 'GET') return writeJson(res, 405, { ok: false, error: 'GET only' })
+    const denied = rejection(req)
+    if (denied) return writeJson(res, denied.status, { ok: false, error: denied.error })
+    if (!knowledge) return writeJson(res, 503, { ok: false, error: 'knowledge is not available' })
+    let sessionId = null
+    try {
+      sessionId = new URL(String(req?.url || ''), 'http://localhost').searchParams.get('sessionId')
+    } catch {
+      /* malformed url: falls through to the refusal below */
+    }
+    if (!isSessionId(sessionId)) return writeJson(res, 400, { ok: false, error: 'a validated sessionId is required' })
+    try {
+      const digest = await knowledge.digest(sessionId)
+      if (!digest.found) return writeJson(res, 404, { ok: false, error: 'no cached state for that session' })
+      return writeJson(res, 200, { ok: true, knowledge: digest })
+    } catch (error) {
+      return writeJson(res, 500, { ok: false, error: String(error?.message || error) })
+    }
+  }
+
+  return { planHandler, deleteHandler, linksHandler, linkHandler, knowledgeHandler, sweepDangling }
 }

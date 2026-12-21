@@ -28,6 +28,7 @@ window.__ModuleLoader__.load({
     const DELETE_URL = '/session-tree/delete'
     const LINKS_URL = '/session-tree/links'
     const LINK_URL = '/session-tree/link'
+    const KNOWLEDGE_URL = '/session-tree/knowledge'
     const UI_KEY = 'session-tree.ui.v1'
     const LIST_LIMIT = 8
 
@@ -52,6 +53,15 @@ window.__ModuleLoader__.load({
       'menu.open': 'Open',
       'menu.rename': 'Rename…',
       'menu.subsession': 'Add sub-session…',
+      'menu.moveUnder': 'Move under…',
+      'menu.detach': 'Remove from sub-sessions',
+      'move.title': 'Move session',
+      'move.prompt': 'Move “{title}” under which session?',
+      'move.none': 'No other session could take it as a sub-session.',
+      'move.confirm': 'Move',
+      'move.pending': 'Moving…',
+      'menu.subsessionSummary': 'Add sub-session with a summary…',
+      'error.briefing': 'The sub-session was created, but its briefing could not be sent: {message}',
       'menu.delete': 'Delete permanently…',
       'rename.title': 'Rename session',
       'rename.field': 'Session name',
@@ -120,6 +130,15 @@ window.__ModuleLoader__.load({
       'menu.open': 'Öffnen',
       'menu.rename': 'Umbenennen…',
       'menu.subsession': 'Untersitzung hinzufügen…',
+      'menu.moveUnder': 'Unter andere Sitzung verschieben…',
+      'menu.detach': 'Aus Untersitzungen entfernen',
+      'move.title': 'Sitzung verschieben',
+      'move.prompt': 'Unter welche Sitzung soll „{title}“ verschoben werden?',
+      'move.none': 'Es gibt keine Sitzung, unter die diese passen würde.',
+      'move.confirm': 'Verschieben',
+      'move.pending': 'Verschieben…',
+      'menu.subsessionSummary': 'Untersitzung mit Zusammenfassung hinzufügen…',
+      'error.briefing': 'Die Untersitzung wurde erstellt, aber ihre Zusammenfassung konnte nicht gesendet werden: {message}',
       'menu.delete': 'Endgültig löschen…',
       'rename.title': 'Sitzung umbenennen',
       'rename.field': 'Sitzungsname',
@@ -188,6 +207,15 @@ window.__ModuleLoader__.load({
       'menu.open': '打开',
       'menu.rename': '重命名…',
       'menu.subsession': '添加子会话…',
+      'menu.moveUnder': '移动到其他会话下…',
+      'menu.detach': '从子会话中移除',
+      'move.title': '移动会话',
+      'move.prompt': '要把“{title}”移动到哪个会话下？',
+      'move.none': '没有其他会话可以容纳它。',
+      'move.confirm': '移动',
+      'move.pending': '移动中…',
+      'menu.subsessionSummary': '添加带摘要的子会话…',
+      'error.briefing': '子会话已创建，但其摘要未能发送：{message}',
       'menu.delete': '永久删除…',
       'rename.title': '重命名会话',
       'rename.field': '会话名称',
@@ -316,6 +344,10 @@ window.__ModuleLoader__.load({
 .st-dlg ul{margin:0;padding-left:18px;color:var(--dsw-alias-label-secondary)}
 .st-warn{padding:6px 8px;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-state-warn-label)}
 .st-err{padding:6px 8px;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-state-error-primary)}
+.st-pick{display:flex;flex-direction:column;gap:2px;max-height:300px;overflow-y:auto;margin:4px 0}
+.st-pickitem{display:flex;align-items:center;min-height:30px;padding:0 8px;border:1px solid transparent;border-radius:var(--dsw-radius-sm);background:transparent;color:inherit;font:inherit;font-size:13px;text-align:left;cursor:pointer}
+.st-pickitem:hover:not(:disabled),.st-pickitem:focus-visible{outline:none;background:var(--dsw-alias-interactive-bg-hover)}
+.st-pickitem[data-selected="true"]{border-color:var(--dsw-alias-border-brand,var(--dsw-alias-border-strong));background:var(--dsw-alias-bg-module-platform)}
 .st-foot{display:flex;justify-content:flex-end;gap:8px}
 .st-btn{height:32px;padding:0 14px;border:.5px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;cursor:pointer}
 .st-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}
@@ -408,7 +440,13 @@ window.__ModuleLoader__.load({
         const archivedNodes = []
         // Linked children render under their link parent, not beside it.
         const ids = workspace.sessionIds.filter((id) => byId[id] && !byId[id].parentId && !linkParentOf.has(id) && !(byId[id].blank && !byId[id].running))
-        ids.sort((a, b) => (pinRank.has(a) ? pinRank.get(a) : Infinity) - (pinRank.has(b) ? pinRank.get(b) : Infinity))
+        // Pinned keep their places at the head; everything else is newest activity first.
+        // updatedAt moves the moment a message is written and the session store pushes the
+        // new list, so the row re-orders itself while you work — no polling involved.
+        ids.sort((a, b) =>
+          (pinRank.has(a) ? pinRank.get(a) : Infinity) - (pinRank.has(b) ? pinRank.get(b) : Infinity)
+          || (Number(byId[b].updatedAt) || 0) - (Number(byId[a].updatedAt) || 0)
+          || titleOf(a).localeCompare(titleOf(b)))
         for (const id of ids) {
           const node = make(id, new Set(), false)
           if (node) (node.archived ? archivedNodes : top).push(node)
@@ -424,6 +462,38 @@ window.__ModuleLoader__.load({
         })
       }
       return result
+    }
+
+    /**
+     * Candidate new parents for moving `sessionId`: ordinary live sessions, excluding the session
+     * itself, its linked descendants (moving under one would close a cycle), archived and blank rows.
+     * Alphabetical — this feeds a picker list, not the sidebar's pinned/updated ordering.
+     */
+    function moveCandidates(sessionId, sessions, links = {}, archived = []) {
+      const byId = (sessions && sessions.byId) || {}
+      const childIdsOf = new Map()
+      for (const [childId, parentId] of Object.entries(links)) {
+        if (!childIdsOf.has(parentId)) childIdsOf.set(parentId, [])
+        childIdsOf.get(parentId).push(childId)
+      }
+      const banned = new Set([sessionId])
+      const queue = [sessionId]
+      while (queue.length > 0) {
+        for (const child of childIdsOf.get(queue.shift()) || []) {
+          if (banned.has(child)) continue
+          banned.add(child)
+          queue.push(child)
+        }
+      }
+      const gone = new Set(archived)
+      const out = []
+      for (const id of Object.keys(byId)) {
+        const row = byId[id]
+        if (banned.has(id) || row.parentId || row.blank || gone.has(id)) continue
+        out.push({ id, title: row.displayTitle || id })
+      }
+      out.sort((a, b) => a.title.localeCompare(b.title))
+      return out
     }
 
     // ───────────────────────────── persisted UI state ─────────────────────────────
@@ -615,6 +685,19 @@ window.__ModuleLoader__.load({
           if (body.links) set(body.links)
           return body
         },
+        /** Move `childId` under `parentId`; a null parent detaches it back to top level. */
+        async move(parentId, childId) {
+          const response = await fetch(LINK_URL, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'x-session-tree-intent': 'link' },
+            body: JSON.stringify({ parentId: parentId === undefined ? null : parentId, childId, move: true }),
+          })
+          const body = await response.json().catch(() => null)
+          if (!body || body.ok !== true) throw new Error((body && body.error) || `HTTP ${response.status}`)
+          if (body.links) set(body.links)
+          return body
+        },
       }
     })()
 
@@ -646,6 +729,33 @@ window.__ModuleLoader__.load({
     })()
     const useRenamer = () => useSyncExternalStore(renamer.subscribe, renamer.getState)
 
+    // ───────────────────────────── move between sessions ─────────────────────────────
+    /** The move controller: pick a new parent for one ordinary session; the links file follows. */
+    const mover = (() => {
+      let state = { open: false, sessionId: null, title: '', candidates: [], selected: null, phase: 'idle', error: null }
+      const listeners = new Set()
+      const set = (patch) => { state = { ...state, ...patch }; listeners.forEach((l) => l()) }
+      return {
+        getState: () => state,
+        subscribe: (l) => { listeners.add(l); return () => listeners.delete(l) },
+        open(sessionId, title, candidates) { set({ open: true, sessionId, title: title || '', candidates: candidates || [], selected: null, phase: 'idle', error: null }) },
+        select(selected) { set({ selected }) },
+        close() { if (state.phase !== 'pending') set({ open: false }) },
+        async confirm() {
+          const { sessionId, selected, phase } = state
+          if (phase === 'pending' || !sessionId || !selected) return
+          set({ phase: 'pending', error: null })
+          try {
+            await linkStore.move(selected, sessionId)
+            set({ open: false })
+          } catch (error) {
+            set({ phase: 'error', error: String((error && error.message) || error) })
+          }
+        },
+      }
+    })()
+    const useMover = () => useSyncExternalStore(mover.subscribe, mover.getState)
+
     /**
      * Rename without opening the session's history, exactly as the shipped sidebar does:
      * borrow a short-lived session reference and call its `rename`. Throws on rejection.
@@ -675,10 +785,97 @@ window.__ModuleLoader__.load({
       return childId
     }
 
-    /** Notice text for a failed sub-session: the link failure has its own wording. */
+    /** Read one parent's digest from the host; any failure means "brief from the list alone". */
+    async function knowledgeFor(sessionId) {
+      try {
+        const response = await fetch(`${KNOWLEDGE_URL}?sessionId=${encodeURIComponent(sessionId)}`, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+        const body = await response.json().catch(() => null)
+        return body && body.ok === true ? body.knowledge : null
+      } catch {
+        return null
+      }
+    }
+
+    /** The briefing an empty sub-session receives: what the parent was, did and still means. */
+    function buildBriefing(parentId, parentTitle, knowledge) {
+      const title = (knowledge && knowledge.title) || parentTitle || parentId
+      const lines = [
+        `You are a new sub-session of the session "${title}". Your own transcript starts empty; this briefing is your only knowledge of the parent session.`,
+        '',
+        `Parent session id: ${parentId}`,
+      ]
+      if (knowledge && knowledge.workingDirectory) lines.push(`Parent workspace folder: ${knowledge.workingDirectory}`)
+      if (knowledge && knowledge.goal) lines.push(`Parent goal: ${knowledge.goal}`)
+      const turns = (knowledge && knowledge.turns) || []
+      if (turns.length > 0) {
+        lines.push('', 'What happened in the parent session (most recent turns, each abbreviated):')
+        turns.forEach((turn, index) => {
+          lines.push(`${index + 1}. User: ${turn.prompt || '(no text)'}`)
+          if (turn.response) lines.push(`   Assistant: ${turn.response}`)
+        })
+      }
+      const todos = (knowledge && knowledge.todos) || []
+      if (todos.length > 0) {
+        lines.push('', 'Tasks the parent was tracking:')
+        for (const todo of todos) lines.push(`- [${todo.status || 'open'}] ${todo.content}`)
+        if (knowledge.todosTruncated) lines.push(`- …and ${knowledge.todosTruncated} more`)
+      }
+      lines.push(
+        '',
+        'The parent still exists: ask the user to open it, or look it up by the id above, whenever this summary is not enough.',
+        "Do not start any work from this briefing alone: acknowledge it in one or two sentences and wait for the user's request.",
+      )
+      return lines.join('\n')
+    }
+
+    /** Queue the briefing as the child's first message, without opening its history first. */
+    async function sendBriefing(sessionId, text) {
+      const result = await host.sessions.using(sessionId, { source: 'session-tree' }, (reference) => reference.binding.session.prompt([{ type: 'text', text }], 'queue'))
+      if (!result || result.ok !== true) throw new Error((result && result.error && result.error.message) || 'briefing rejected')
+    }
+
+    /**
+     * Create an EMPTY sub-session: a fresh session in the parent's workspace, linked under the
+     * parent, seeded with a single briefing — the parent's cached outline and todos, not its
+     * transcript. The child starts its own clean context with the parent's knowledge.
+     */
+    async function createKnowledgeSubSession(parentId, parentTitle, workspaceId) {
+      const childId = await host.sessions.create(workspaceId ? { workspaceId } : {})
+      try {
+        await linkStore.add(parentId, childId)
+      } catch (error) {
+        host.open(childId)
+        const wrapped = new Error(String((error && error.message) || error))
+        wrapped.subsessionLink = true
+        throw wrapped
+      }
+      const briefing = buildBriefing(parentId, parentTitle, await knowledgeFor(parentId))
+      try {
+        await sendBriefing(childId, briefing)
+      } catch (error) {
+        host.open(childId)
+        const wrapped = new Error(String((error && error.message) || error))
+        wrapped.subsessionBriefing = true
+        throw wrapped
+      }
+      host.open(childId)
+      return childId
+    }
+
+    /** Which workspace owns a top-level session id (linked children stay in their workspace's list). */
+    function workspaceIdFor(workspaces, sessionId) {
+      for (const ws of (workspaces && workspaces.items) || []) {
+        if ((ws.sessionIds || []).includes(sessionId)) return ws.workspaceId
+      }
+      return undefined
+    }
+
+    /** Notice text for a failed sub-session: link and briefing failures have their own wording. */
     const subSessionMessage = (error) => {
       const message = String((error && error.message) || error)
-      return error && error.subsessionLink ? t('error.link', { message }) : t('error.action', { message })
+      if (error && error.subsessionLink) return t('error.link', { message })
+      if (error && error.subsessionBriefing) return t('error.briefing', { message })
+      return t('error.action', { message })
     }
 
     /**
@@ -840,6 +1037,53 @@ window.__ModuleLoader__.load({
             onChange: (event) => renamer.setDraft(event.target.value),
             onKeyDown: (event) => { if (event.key === 'Enter') { event.preventDefault(); confirm() } },
           }),
+          s.error !== null ? h('div', { className: 'st-err', role: 'alert' }, s.error) : null,
+        ),
+      )
+    }
+
+    /** The move modal: the allowed new parents as a single-choice list; errors stay inside. */
+    function MoveDialog() {
+      const s = useMover()
+      if (!s.open) return null
+      const busy = s.phase === 'pending'
+      const footer = h(
+        'div',
+        { className: 'st-foot' },
+        h('button', { type: 'button', className: 'st-btn', onClick: mover.close, disabled: busy }, t('dialog.cancel')),
+        h(
+          'button',
+          { type: 'button', className: 'st-btn', onClick: mover.confirm, disabled: busy || s.selected === null },
+          busy ? t('move.pending') : t('move.confirm'),
+        ),
+      )
+      return h(
+        ModalLite,
+        { open: true, onClose: busy ? () => {} : mover.close, title: t('move.title'), closeLabel: t('dialog.close'), footer },
+        h(
+          'div',
+          { className: 'st-dlg' },
+          h('p', { key: 'prompt' }, t('move.prompt', { title: s.title })),
+          s.candidates.length === 0
+            ? h('p', { key: 'none', className: 'st-note-line' }, t('move.none'))
+            : h(
+              'div',
+              { key: 'list', className: 'st-pick', role: 'radiogroup', 'aria-label': t('move.title') },
+              s.candidates.map((candidate) => h(
+                'button',
+                {
+                  key: candidate.id,
+                  type: 'button',
+                  role: 'radio',
+                  'aria-checked': s.selected === candidate.id,
+                  className: 'st-pickitem',
+                  'data-selected': s.selected === candidate.id ? 'true' : 'false',
+                  disabled: busy,
+                  onClick: () => mover.select(candidate.id),
+                },
+                candidate.title,
+              )),
+            ),
           s.error !== null ? h('div', { className: 'st-err', role: 'alert' }, s.error) : null,
         ),
       )
@@ -1040,10 +1284,15 @@ window.__ModuleLoader__.load({
         // not to a sub-agent row, which only exists inside its parent's subtree.
         if (node.top && !node.archived) {
           items.push({ label: t('menu.subsession'), run: () => createSubSession(node.id).catch((error) => setNotice(subSessionMessage(error))) })
+          items.push({ label: t('menu.subsessionSummary'), run: () => createKnowledgeSubSession(node.id, node.title, workspaceIdFor(workspaces, node.id)).catch((error) => setNotice(subSessionMessage(error))) })
+          items.push({ label: t('menu.moveUnder'), run: () => mover.open(node.id, node.title, moveCandidates(node.id, sessions, links, workspaces.archivedSessionIds)) })
+        }
+        if (node.top && links[node.id] !== undefined) {
+          items.push({ label: t('menu.detach'), run: () => linkStore.move(null, node.id).catch((error) => setNotice(t('error.action', { message: String((error && error.message) || error) }))) })
         }
         if (node.top) items.push({ label: t('menu.delete'), danger: true, run: () => controller.request(node.id, node.title) })
         setMenu({ id: node.id, x, y, items })
-      }, [ctx])
+      }, [ctx, sessions, links, workspaces])
 
       const tree = useMemo(
         () => buildTree({ workspaces, sessions, archived: workspaces.archivedSessionIds, pinned: workspaces.pinnedSessionIds, filter, links }),
@@ -1247,12 +1496,17 @@ window.__ModuleLoader__.load({
           })
           if (!node.archived) {
             items.push({ label: t('menu.subsession'), run: () => createSubSession(node.id).catch((error) => setNotice(subSessionMessage(error))) })
+            items.push({ label: t('menu.subsessionSummary'), run: () => createKnowledgeSubSession(node.id, node.title, workspaceIdFor(workspaces, node.id)).catch((error) => setNotice(subSessionMessage(error))) })
+            items.push({ label: t('menu.moveUnder'), run: () => mover.open(node.id, node.title, moveCandidates(node.id, sessions, links, workspaces.archivedSessionIds)) })
+          }
+          if (links[node.id] !== undefined) {
+            items.push({ label: t('menu.detach'), run: () => linkStore.move(null, node.id).catch(fail) })
           }
         }
         items.push({ label: t('menu.copyId'), run: () => copyText(node.id) })
         if (node.top) items.push({ label: t('menu.delete'), danger: true, run: () => controller.request(node.id, node.title) })
         setMenu({ id: node.id, x, y, items })
-      }, [archive, fail])
+      }, [archive, fail, sessions, links, workspaces])
 
       if (!wide) {
         return h(
@@ -1483,6 +1737,10 @@ window.__ModuleLoader__.load({
           { name: 'shell.overlay', id: 'session-tree.rename-dialog', locale: NS },
           RenameDialog,
         ))
+        ctx.slots.inject('shell.overlay', () => ctx.slots.register(
+          { name: 'shell.overlay', id: 'session-tree.move-dialog', locale: NS },
+          MoveDialog,
+        ))
         // Read the recorded sub-session links once the host is reachable; the tree already drew the
         // host parent links, and these fill in the plugin's own nesting from here.
         ctx.effect(() => { void linkStore.reload() }, 'session-tree: load links')
@@ -1513,8 +1771,8 @@ window.__ModuleLoader__.load({
           return unmountSidebar
         })
       },
-      /** Test hook: the pure tree builder and the string tables. */
-      __test: { buildTree, dictionaries: { en, de, zh }, SidebarBrowser, host },
+      /** Test hook: the pure pieces — tree builder, move candidates, briefing text, workspace lookup — and the string tables. */
+      __test: { buildTree, moveCandidates, buildBriefing, workspaceIdFor, dictionaries: { en, de, zh }, SidebarBrowser, host },
     }
   },
 })

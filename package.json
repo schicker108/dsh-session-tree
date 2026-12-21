@@ -1,8 +1,8 @@
 {
   "name": "@local/session-tree",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
-  "description": "Turns the sidebar's Workspaces list into a workspace > session > sub-session tree, and adds Rename, Add-sub-session and a permanent Delete to the session menu. Standalone, zero dependencies.",
+  "description": "Turns the sidebar's Workspaces list into a workspace > session > sub-session tree, newest activity first, and adds Rename, Add-sub-session (full copy or knowledge-only), Move-under and a permanent Delete to the session menu. Standalone, zero dependencies.",
   "keywords": ["dsh", "dsh-plugin", "sessions", "workspaces", "sidebar", "deepseek-harness"],
   "license": "MIT",
   "author": "schicker108",
@@ -21,9 +21,9 @@
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
-  "files": ["index.js", "api.js", "delete-core.js", "links-core.js", "client.js", "cordis.patch.yml", "locale/*.json", "icon.svg", "scripts/doctor.js", "docs", "README.md", "LICENSE"],
+  "files": ["index.js", "api.js", "delete-core.js", "links-core.js", "knowledge-core.js", "client.js", "cordis.patch.yml", "locale/*.json", "icon.svg", "scripts/doctor.js", "docs", "README.md", "LICENSE"],
   "scripts": {
-    "test": "node test/delete-core.test.js && node test/api.test.js && node test/links-core.test.js && node test/tree-model.test.js && node test/encoding.test.js && node test/package.test.js && node test/host-smoke.test.js && node test/client-render.test.js"
+    "test": "node test/delete-core.test.js && node test/api.test.js && node test/links-core.test.js && node test/knowledge-core.test.js && node test/tree-model.test.js && node test/encoding.test.js && node test/package.test.js && node test/host-smoke.test.js && node test/client-render.test.js"
   },
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },

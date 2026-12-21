@@ -7,7 +7,8 @@ sidebar:
    sub-sessions (sub-agents), collapsible and filterable — right where the flat list used to be.
 2. **Rename and sub-sessions in the menu.** The shipped rename dialog lived inside the list the tree replaces,
    so the tree brings it back; *Add sub-session…* forks a session (the child starts with the parent's full
-   context) and nests it under the parent.
+   context) and nests it under the parent — *Add sub-session with a summary…* instead starts an **empty** session
+   that knows the parent's outline, and *Move under…* nests any existing session under another.
 3. **A real delete.** *Delete permanently…* in the session right-click menu. The shipped menu
    can only *archive*.
 
@@ -32,12 +33,16 @@ full-width, with a button to put it back in the sidebar.
 
 - Workspace → sessions → sub-sessions, nested to any depth. The first 7 sessions of a workspace are shown, then
   *Show N more sessions*, like the shipped list.
+- Unpinned sessions sort by **last activity, newest first** — the session you just wrote in jumps to the top the
+  moment the message lands (the same live push the spinner rides on). Pinned ones keep their places at the head.
 - A count badge on every session that has sub-sessions, the time since it was last updated, ★ for pinned, and a
   highlight on the session open in the main view. A session that is working shows a small spinner (a collapsed parent
   shows it while anything inside it is working); when the answer is done it turns back into the plain dot.
 - Right-click a session: **Open · Rename… · Pin / Unpin · Archive / Unarchive · Add sub-session… ·
+  Add sub-session with a summary… · Move under… ·
   Copy session ID · Delete permanently…**
-  (a sub-agent row only offers Open, Rename and Copy ID). Right-click a workspace: **New session here · Copy folder path**; the
+  (a row that is someone's linked sub-session also offers **Remove from sub-sessions**;
+  a sub-agent row only offers Open, Rename and Copy ID). Right-click a workspace: **New session here · Copy folder path**; the
   **+** on a workspace row does the same. Archiving a running session asks before it stops the work.
 - Not in the tree (use *Classic list*): removing or adding a workspace.
 - Collapsed to the narrow rail, the sidebar shows a single icon that expands it again.
@@ -65,9 +70,18 @@ and adds the sub-session fork:
   conversation context, gets an incremented title ("… (2)"), and opens immediately. In the tree it nests under
   the parent it was created from. A sub-session is an ordinary session — you can keep working in it, rename it,
   archive it, delete it, or create further sub-sessions from it.
+- **Add sub-session with a summary…** instead creates an *empty* session in the parent's workspace and hands it one
+  briefing as its first message: the parent's title, workspace folder, goal, the outlined prompt/response pairs of
+  its recent turns and its open todos — read from the parent's derived cache file, never its transcript. The child
+  starts with a clean context that already knows what the parent was about, and its own work stays untouched by
+  the parent's history.
+- **Move under…** nests an existing ordinary session under another one. The dialog offers only the sessions that
+  may take it — never itself, never one of its own descendants, never archived or blank rows — and its children
+  move along with it. **Remove from sub-sessions** (offered on any row with a recorded parent) detaches it back to
+  its workspace's top level. Only the plugin's link line changes; nothing about the sessions themselves does.
 - The parent → child link is the plugin's own record, one JSON file: `~/.dsh/session-tree-links.json`
-  (one parent per child, self-links and cycles refused, writes atomic). DSH has no parent link for ordinary
-  sessions; deleting the session-tree plugin later only loses the nesting, never a session.
+  (one parent per child, self-links and cycles refused, a move replaces the old parent, writes atomic).
+  DSH has no parent link for ordinary sessions; deleting the session-tree plugin later only loses the nesting, never a session.
 - Deleting a session **takes its linked sub-sessions with it** — the confirmation dialog lists them by name
   before anything goes.
 
@@ -109,6 +123,8 @@ Turning the plugin off brings back the original sidebar list and removes the men
                                              3. update the workspace registry via its own methods
                                              4. refresh the registry's header index, forget the links of removed sessions
  rename ─ host session.rename · fork ─ host session.fork + POST /session-tree/link (record child → parent)
+ move/detach ─ POST /session-tree/link { move: true } (new parent, or null for top level)
+ empty child ─ host session.create + link + one queued briefing message built from GET /session-tree/knowledge
 ```
 
 - **Why a host half at all?** A browser cannot delete files, and DSH's session store has no delete operation —
@@ -116,9 +132,9 @@ Turning the plugin off brings back the original sidebar list and removes the men
   `session_projcache` file, then tells the workspace registry (`detachSession`, `unpinSession`,
   `unarchiveSession`). It never edits `workspace.json` by hand.
 - **Which sessions are children?** Two sources. A parent's cache lists its sub-agent children under
-  `rows.subagentCatalog`. A *sub-session* (a fork the plugin made) is an ordinary session with no host parent
-  link, so it comes from the plugin's own `~/.dsh/session-tree-links.json`. The delete walk follows both, and is
-  recursive, cycle-safe and capped.
+  `rows.subagentCatalog`. A *sub-session* (a fork the plugin made, an empty child it created, or a session you
+  moved there) is an ordinary session with no host parent link, so it comes from the plugin's own
+  `~/.dsh/session-tree-links.json`. The delete walk follows both, and is recursive, cycle-safe and capped.
 - **Rename and fork use the host's own APIs**, not a route of their own: `session.rename` (no history open) and
   `session.fork` (the child inherits the parent's context). Only the parent→child *link* is stored, so turning
   the plugin off leaves every session intact and simply stops the nesting from being drawn.
@@ -176,10 +192,13 @@ manager to drop the plugin entirely. Sessions are untouched either way.
 - Opening a workspace (which this plugin does when you delete the session you are looking at) makes the app create an
   empty blank session in that workspace if it has none. That is the app's normal behaviour, not something the plugin
   adds, and the blank is reused by the next *New Session*.
-- The sidebar tree does not re-implement the shipped list's search across message contents, add-workspace, rename
-  or fork. They stay one click away under *Classic list*. (The shipped menus for those open dialogs that live inside the
+- The sidebar tree does not re-implement the shipped list's search across message contents, nor the add-workspace
+  dialog. They stay one click away under *Classic list*. (The shipped menus for those open dialogs that live inside the
   region the tree replaces, which is why the tree has its own menu and does not borrow the shipped one.)
-- Sub-sessions cannot be deleted one by one: the parent keeps listing them, so delete the parent to remove its tree.
+- Host sub-agent rows cannot be deleted one by one: the parent keeps listing them, so delete the parent to remove
+  its tree. (Linked sub-sessions can be deleted on their own — they are ordinary sessions.)
+- The briefing an empty sub-session receives is built from the parent's derived cache (title, goal, turn outline,
+  todos), not from its full transcript — by design: the child should start clean *and* informed.
 - English, German and Chinese strings.
 
 ## Verification
@@ -189,7 +208,7 @@ where noted.
 
 | Check | Result |
 |---|---|
-| Unit tests (`npm test`) — file logic for delete and for the sub-session link file, HTTP rules (incl. the two link routes), ghost hiding and startup sweep, tree building with plugin links (nesting, cycle refusal, re-parent guard, filter), rename/sub-session wiring, string tables (same keys and `{placeholders}` in en / de / zh, no missing or dead key), no BOM or double-encoded text, standalone package rules, host entry as DSH loads it (incl. an empty home), headless sidebar rendering (empty DSH, loading, first session, sub-sessions, spinner, rail) | 90 / 90 pass |
+| Unit tests (`npm test`) — file logic for delete, for the sub-session link file (record / move / detach / prune) and for knowledge digests (caps, clipping, path safety), HTTP rules (link, move and knowledge routes), ghost hiding and startup sweep, tree building with plugin links (nesting, cycle refusal, re-parent guard, filter, move candidates, last-active-first order), briefing text, rename/sub-session/move wiring, string tables (same keys and `{placeholders}` in en / de / zh, no missing or dead key), no BOM or double-encoded text, standalone package rules, host entry as DSH loads it (5 routes + sweep, incl. an empty home), headless sidebar rendering (empty DSH, loading, first session, sub-sessions, spinner, rail) | 113 / 113 pass |
 | The packed tarball, extracted into an empty folder with no `node_modules` above it: modules import, `doctor` passes on an empty and on a missing DSH home, plan / delete / sweep behave on an empty home, the first session can be deleted once it exists | yes |
 | Spinner while a session works, plain dot when it is done (watched live: spinner for ~5 s, then the dot) | yes |
 | **Sidebar tree** replaces the shipped list (all 3 workspaces, counts, nesting, time labels, 0 console errors) | yes |
@@ -213,10 +232,12 @@ where noted.
 
 **Not verified live:**
 
-- **Rename… and Add sub-session… on a real click** (the 2026-12-15 live pass predates them). The host calls they
-  make (`session.rename`, `session.fork`) are the shipped sidebar's own, and the tree logic, link file, delete
-  cascade and menu wiring are covered by the 90 unit tests, but an end-to-end click was not exercised in the
-  browser as of this writing (the running GUI is behind its launch-token auth gate).
+- **Rename…, Add sub-session…, Add sub-session with a summary…, Move under… / Remove from sub-sessions on a real
+  click** (the 2026-12-15 live pass predates them). The host calls they make (`session.rename`, `session.fork`,
+  `session.create`, `session.prompt`) are the shipped UI's own, and the tree logic, link file, knowledge digest,
+  delete cascade and menu wiring are covered by the 113 unit tests, but an end-to-end click was not exercised in
+  the browser as of this writing (the running GUI is behind its launch-token auth gate). The knowledge briefing's
+  *quality* also needs a human read on a real session.
 - Grandchildren (a sub-session that has sub-sessions of its own) on a live system: none exist on this machine. They
   are covered by unit tests, and the plan code is the same recursion that handled the child level live.
 - The case where *Stop and delete* cannot stop the work (unit-tested with fakes only).

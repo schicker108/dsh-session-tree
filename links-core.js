@@ -7,7 +7,8 @@
  *
  *   <home>/session-tree-links.json    { version: 1, links: { <childId>: <parentId> } }
  *
- * One parent per child (the first link wins); self-links and cycles are refused.
+ * One parent per child; self-links and cycles are refused. `add` records a first parent,
+ * `move` re-parents (or detaches with a null parent) an existing one.
  * Writes are atomic (temp file + rename). Deleting a session prunes its entries (api.js).
  *
  * Like delete-core.js this is pure Node with a fixture-testable file layout, and it never
@@ -81,6 +82,37 @@ export function createLinkStore({ home }) {
   }
 
   /**
+   * Move `childId` to a new parent, or (parentId null) detach it back to top level.
+   * Unlike `add` this replaces an already recorded parent — that is the whole point of a move.
+   * Detaching a session that has no recorded parent changes nothing and is not an error.
+   * @throws Error with a human-readable reason when the move is refused.
+   * @returns the full link map after the change.
+   */
+  async function move(parentId, childId) {
+    if (!isSessionId(childId)) throw new Error('the moved session must have a session id')
+    const { links } = await load()
+    if (parentId === null || parentId === undefined) {
+      if (links[childId] === undefined) return links
+      delete links[childId]
+      await save(links)
+      return links
+    }
+    if (!isSessionId(parentId)) throw new Error('both ids must be session ids')
+    if (parentId === childId) throw new Error('a session cannot be its own sub-session')
+    // Same cycle walk as add: climbing from parentId must not pass through childId.
+    let at = parentId
+    const guard = new Set([childId])
+    while (at !== undefined) {
+      if (guard.has(at)) throw new Error('that move would create a cycle')
+      guard.add(at)
+      at = links[at]
+    }
+    links[childId] = parentId
+    await save(links)
+    return links
+  }
+
+  /**
    * Drop every entry that mentions one of `ids` as child or as parent.
    * @returns the removed child ids.
    */
@@ -128,5 +160,5 @@ export function createLinkStore({ home }) {
     return planned
   }
 
-  return { load, add, prune, expandPlanned, file }
+  return { load, add, move, prune, expandPlanned, file }
 }
