@@ -63,6 +63,8 @@ window.__ModuleLoader__.load({
       'move.pending': 'Moving…',
       'time.branch': 'Newest activity in this branch',
       'row.done': 'Answer finished — not opened yet',
+      'menu.fork': 'Fork session',
+      'error.forkRequiresOpen': 'Open the original session to complete migration before creating a branch.',
       'menu.subsessionSummary': 'Add sub-session with a summary…',
       'error.briefing': 'The sub-session was created, but its briefing could not be sent: {message}',
       'menu.delete': 'Delete permanently…',
@@ -142,6 +144,8 @@ window.__ModuleLoader__.load({
       'move.pending': 'Verschieben…',
       'time.branch': 'Neueste Aktivität in diesem Zweig',
       'row.done': 'Antwort fertig — noch nicht geöffnet',
+      'menu.fork': 'Sitzung abzweigen',
+      'error.forkRequiresOpen': 'Öffnen Sie die ursprüngliche Sitzung, um die Migration abzuschließen, bevor Sie einen Zweig erstellen.',
       'menu.subsessionSummary': 'Untersitzung mit Zusammenfassung hinzufügen…',
       'error.briefing': 'Die Untersitzung wurde erstellt, aber ihre Zusammenfassung konnte nicht gesendet werden: {message}',
       'menu.delete': 'Endgültig löschen…',
@@ -221,6 +225,8 @@ window.__ModuleLoader__.load({
       'move.pending': '移动中…',
       'time.branch': '此分支中最近的活动',
       'row.done': '回答已完成 — 尚未打开',
+      'menu.fork': '分叉会话',
+      'error.forkRequiresOpen': '请先打开原会话完成迁移，再创建分支。',
       'menu.subsessionSummary': '添加带摘要的子会话…',
       'error.briefing': '子会话已创建，但其摘要未能发送：{message}',
       'menu.delete': '永久删除…',
@@ -842,6 +848,19 @@ window.__ModuleLoader__.load({
       return childId
     }
 
+    /** A plain branch of the session — the standard "Fork session": fork, then land in the branch. */
+    async function forkSession(sessionId) {
+      const childId = await host.sessions.fork({ sessionId, increaseTitle: true })
+      host.open(childId)
+      return childId
+    }
+
+    /** What a rejected fork says back; the migration hint mirrors the standard UI's wording. */
+    function forkMessage(error) {
+      if (error && error.rpcError && error.rpcError.code === 'session/migration-required') return t('error.forkRequiresOpen')
+      return subSessionMessage(error)
+    }
+
     /** Read one parent's digest from the host; any failure means "brief from the list alone". */
     async function knowledgeFor(sessionId) {
       try {
@@ -1184,6 +1203,29 @@ window.__ModuleLoader__.load({
     }
 
     /** A small popup menu. `menu` = { x, y, items: [{ label, run, danger? }] }. */
+    /**
+     * "Stop the work and archive?" confirmation — shared by the sidebar and the page tree, which
+     * both first try a plain archive and land here when the host reports the session is active.
+     */
+    function StopArchiveDialog({ node, onClose, onConfirm }) {
+      return h(
+        ModalLite,
+        {
+          open: true,
+          onClose,
+          title: t('archive.stopTitle'),
+          closeLabel: t('dialog.close'),
+          footer: h(
+            'div',
+            { className: 'st-foot' },
+            h('button', { type: 'button', className: 'st-btn', onClick: onClose }, t('dialog.cancel')),
+            h('button', { type: 'button', className: 'st-btn', 'data-danger': 'true', onClick: () => onConfirm(node.id) }, t('archive.confirm')),
+          ),
+        },
+        h('div', { className: 'st-dlg' }, h('p', null, t('archive.stopText', { title: node.title }))),
+      )
+    }
+
     function ContextMenu({ menu, onClose }) {
       const ref = useRef(null)
       useEffect(() => {
@@ -1329,6 +1371,19 @@ window.__ModuleLoader__.load({
       const [filter, setFilter] = useState('')
       const [menu, setMenu] = useState(null)
       const [notice, setNotice] = useState(null)
+      const [stopArchive, setStopArchive] = useState(null)
+      const fail = useCallback((error) => { setNotice(t('error.action', { message: String((error && error.message) || error) })) }, [])
+      // Same archive path as the sidebar: plain archive, and the stop-and-archive confirmation when
+      // the host says the session still has work in progress.
+      const archive = useCallback(async (node) => {
+        try {
+          await host.workspaces.archiveSession(node.id)
+        } catch (error) {
+          const code = error && error.rpcError && error.rpcError.code
+          if (code === 'workspace/session-active') setStopArchive(node)
+          else fail(error)
+        }
+      }, [fail])
       useEffect(() => {
         if (notice === null) return undefined
         const id = setTimeout(() => setNotice(null), 7000)
@@ -1341,6 +1396,17 @@ window.__ModuleLoader__.load({
           { label: t('menu.open'), run: () => ctx.open(node.id) },
           { label: t('menu.rename'), run: () => renamer.open(node.id, node.title) },
         ]
+        // The standard session actions stay present: fork and pin for a live workspace session
+        // (exactly when the shipped menu offers them), archive/unarchive, and copy id.
+        if (node.top && !node.archived) items.push({ label: t('menu.fork'), run: () => forkSession(node.id).catch((error) => setNotice(forkMessage(error))) })
+        if (node.top && !node.archived) items.push({
+          label: node.pinned ? t('menu.unpin') : t('menu.pin'),
+          run: () => { (node.pinned ? host.workspaces.unpinSession(node.id) : host.workspaces.pinSession(node.id)).catch(fail) },
+        })
+        if (node.top) items.push({
+          label: node.archived ? t('menu.unarchive') : t('menu.archive'),
+          run: () => { if (node.archived) host.workspaces.unarchiveSession(node.id).catch(fail); else archive(node) },
+        })
         // Sub-sessions and delete apply to a real workspace session (including a linked child),
         // not to a sub-agent row, which only exists inside its parent's subtree.
         if (node.top && !node.archived) {
@@ -1349,11 +1415,12 @@ window.__ModuleLoader__.load({
           items.push({ label: t('menu.moveUnder'), run: () => mover.open(node.id, node.title, moveCandidates(node.id, sessions, links, workspaces.archivedSessionIds)) })
         }
         if (node.top && links[node.id] !== undefined) {
-          items.push({ label: t('menu.detach'), run: () => linkStore.move(null, node.id).catch((error) => setNotice(t('error.action', { message: String((error && error.message) || error) }))) })
+          items.push({ label: t('menu.detach'), run: () => linkStore.move(null, node.id).catch(fail) })
         }
+        items.push({ label: t('menu.copyId'), run: () => copyText(node.id) })
         if (node.top) items.push({ label: t('menu.delete'), danger: true, run: () => controller.request(node.id, node.title) })
         setMenu({ id: node.id, x, y, items })
-      }, [ctx, sessions, links, workspaces])
+      }, [ctx, sessions, links, workspaces, fail, archive])
 
       const doneSet = useSyncExternalStore(doneStore.subscribe, doneStore.get)
       useEffect(() => { doneStore.sync(sessions) }, [sessions])
@@ -1434,6 +1501,13 @@ window.__ModuleLoader__.load({
           content,
         ),
         menu ? h(ContextMenu, { menu, onClose: closeMenu }) : null,
+        stopArchive !== null
+          ? h(StopArchiveDialog, {
+            node: stopArchive,
+            onClose: () => setStopArchive(null),
+            onConfirm: (id) => { host.workspaces.archiveSession(id, { stopActivity: true }).catch(fail) },
+          })
+          : null,
       )
     }
 
@@ -1548,6 +1622,9 @@ window.__ModuleLoader__.load({
           { label: t('menu.open'), run: () => host.open(node.id) },
           { label: t('menu.rename'), run: () => renamer.open(node.id, node.title) },
         ]
+        // Standard menu parity: fork, pin and copy id join the tree's own actions; the shipped
+        // menu offers fork and pin only for a live session, and this matches it.
+        if (node.top && !node.archived) items.push({ label: t('menu.fork'), run: () => forkSession(node.id).catch((error) => setNotice(forkMessage(error))) })
         // Row actions apply to a real workspace session — a linked sub-session child included.
         if (node.top) {
           if (!node.archived) {
@@ -1697,35 +1774,11 @@ window.__ModuleLoader__.load({
         h('div', { role: 'tree', 'aria-label': t('side.title') }, content),
         menu ? h(ContextMenu, { menu, onClose: closeMenu }) : null,
         stopArchive !== null
-          ? h(
-            ModalLite,
-            {
-              open: true,
-              onClose: () => setStopArchive(null),
-              title: t('archive.stopTitle'),
-              closeLabel: t('dialog.close'),
-              footer: h(
-                'div',
-                { className: 'st-foot' },
-                h('button', { type: 'button', className: 'st-btn', onClick: () => setStopArchive(null) }, t('dialog.cancel')),
-                h(
-                  'button',
-                  {
-                    type: 'button',
-                    className: 'st-btn',
-                    'data-danger': 'true',
-                    onClick: () => {
-                      const target = stopArchive
-                      setStopArchive(null)
-                      host.workspaces.archiveSession(target.id, { stopActivity: true }).catch(fail)
-                    },
-                  },
-                  t('archive.confirm'),
-                ),
-              ),
-            },
-            h('div', { className: 'st-dlg' }, h('p', null, t('archive.stopText', { title: stopArchive.title }))),
-          )
+          ? h(StopArchiveDialog, {
+            node: stopArchive,
+            onClose: () => setStopArchive(null),
+            onConfirm: (id) => { host.workspaces.archiveSession(id, { stopActivity: true }).catch(fail) },
+          })
           : null,
       )
     }
@@ -1838,7 +1891,7 @@ window.__ModuleLoader__.load({
         })
       },
       /** Test hook: the pure pieces — tree builder, move candidates, briefing text, workspace lookup, done tracking — and the string tables. */
-      __test: { buildTree, moveCandidates, buildBriefing, workspaceIdFor, doneStore, dictionaries: { en, de, zh }, SidebarBrowser, host },
+      __test: { buildTree, moveCandidates, buildBriefing, workspaceIdFor, doneStore, forkMessage, dictionaries: { en, de, zh }, SidebarBrowser, host },
     }
   },
 })

@@ -8,6 +8,7 @@ let moveCandidates
 let buildBriefing
 let workspaceIdFor
 let doneStore
+let forkMessage
 let dictionaries
 let clientSource
 
@@ -32,6 +33,7 @@ before(async () => {
   buildBriefing = (...args) => module.__test.buildBriefing(...args)
   workspaceIdFor = (...args) => module.__test.workspaceIdFor(...args)
   doneStore = module.__test.doneStore
+  forkMessage = (...args) => module.__test.forkMessage(...args)
   dictionaries = JSON.parse(JSON.stringify(module.__test.dictionaries))
 })
 
@@ -293,6 +295,14 @@ describe('done marks (an answer finished while you were away)', () => {
     assert.equal(doneStore.get().has('session-x'), true, 'a second finished answer marks again')
     doneStore.sync({ byId: {} })
     assert.equal(doneStore.get().has('session-x'), false, 'a gone session leaves the set')
+  })
+})
+
+describe('fork message', () => {
+  it('shows the migration hint when the host refuses an unopened source', () => {
+    // The test sandbox's t() echoes the key, which proves WHICH branch answered.
+    assert.equal(forkMessage({ rpcError: { code: 'session/migration-required' } }), 'error.forkRequiresOpen')
+    assert.notEqual(forkMessage(new Error('boom')), 'error.forkRequiresOpen', 'any other failure is reported differently')
   })
 })
 
