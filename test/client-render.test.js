@@ -48,6 +48,9 @@ let host
 let shippedMenuItems
 let flashStore
 let linkStore
+let workspacer
+let modeStore
+let WorkspaceDialog
 
 before(async () => {
   const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
@@ -70,6 +73,9 @@ before(async () => {
   shippedMenuItems = mod.__test.shippedMenuItems
   flashStore = mod.__test.flashStore
   linkStore = mod.__test.linkStore
+  workspacer = mod.__test.workspacer
+  modeStore = mod.__test.modeStore
+  WorkspaceDialog = mod.__test.WorkspaceDialog
 })
 
 const show = ({ workspaces, sessions, wide = true }) => {
@@ -189,5 +195,87 @@ describe('the shipped session menu gets the tree actions (classic list)', () => 
     assert.equal(render(item('FlashToast')()), null, 'quiet when there is nothing to say')
     flashStore.show('the link was refused')
     assert.match(text(render(item('FlashToast')())), /the link was refused/)
+  })
+
+  it('while the classic list is up, the session menu also offers the tree again - and not while the tree is up', () => {
+    assert.equal(renderItem(item('ToTreeMenuItem')), null, 'the tree is already showing')
+    modeStore.set('classic')
+    assert.equal(shipButton(renderItem(item('ToTreeMenuItem'))), 'menu.showTree')
+    modeStore.set('tree')
+  })
+})
+
+/**
+ * Workspace management moved into the plugin (host.workspaces create/rename/delete), so the
+ * classic list is no longer required for it. The controller is plain state + promises; the
+ * sandbox host records the calls.
+ */
+describe('the tree manages workspaces too', () => {
+  const calls = []
+  const stub = () => {
+    host.workspaces = {
+      list: store({ items: [], archivedSessionIds: [], pinnedSessionIds: [] }),
+      create: async (input) => { calls.push(['create', input]); return { workspaceId: 'w-new' } },
+      rename: async (id, title) => { calls.push(['rename', id, title]); return { workspaceId: id } },
+      delete: async (id) => { calls.push(['delete', id]) },
+    }
+  }
+
+  it('add registers the trimmed folder path with the host and closes', async () => {
+    calls.length = 0
+    stub()
+    workspacer.openAdd()
+    workspacer.setDraft('  D:/projects/my-game  ')
+    await workspacer.confirm()
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0][0], 'create')
+    assert.equal(calls[0][1].path, 'D:/projects/my-game') // field by field: the payload object is made inside the vm realm
+    assert.equal(workspacer.getState().open, false, 'the dialog closed')
+  })
+
+  it('rename sends the trimmed title; a refused name keeps the dialog open with the error', async () => {
+    calls.length = 0
+    stub()
+    workspacer.openRename('w1', 'first')
+    workspacer.setDraft('  renamed  ')
+    await workspacer.confirm()
+    assert.deepEqual(calls, [['rename', 'w1', 'renamed']])
+    assert.equal(workspacer.getState().open, false)
+    host.workspaces.rename = async () => { throw new Error('name taken') }
+    workspacer.openRename('w1', 'first')
+    workspacer.setDraft('renamed')
+    await workspacer.confirm()
+    assert.equal(workspacer.getState().open, true, 'the name can be fixed in place')
+    assert.match(workspacer.getState().error, /name taken/)
+    workspacer.close()
+  })
+
+  it('remove asks first (prompt with the title) and deregisters only on confirm', async () => {
+    calls.length = 0
+    stub()
+    workspacer.openDelete('w1', 'first')
+    assert.match(text(render(WorkspaceDialog())), /ws\.delete\.prompt/)
+    assert.deepEqual(calls, [], 'opening the prompt alone removes nothing')
+    await workspacer.confirm()
+    assert.deepEqual(calls, [['delete', 'w1']])
+    assert.equal(workspacer.getState().open, false)
+  })
+
+  it('the empty sidebar offers adding a workspace by path, with classic still one click away', () => {
+    const out = show({ workspaces: { items: [] }, sessions: { byId: {} } })
+    const add = find(out, (n) => n.tag === 'button' && /side\.addWorkspace/.test(text(n.kids)))
+    assert.equal(add.length, 1, 'one add-workspace button in the empty state')
+    assert.equal(typeof add[0].props.onClick, 'function')
+    assert.equal(find(out, (n) => n.tag === 'button' && /state\.openClassic/.test(text(n.kids))).length, 1)
+  })
+
+  it('the dialog shows a path field to add and closes again when told to', () => {
+    assert.equal(render(WorkspaceDialog()), null, 'quiet while closed')
+    workspacer.openAdd()
+    const out = render(WorkspaceDialog())
+    assert.match(text(out), /ws\.add\.title/)
+    assert.equal(find(out, (n) => n.tag === 'input').length, 1)
+    workspacer.close()
+    assert.equal(render(WorkspaceDialog()), null)
   })
 })

@@ -91,7 +91,22 @@ window.__ModuleLoader__.load({
       'state.openClassic': 'Add one in the Classic list',
       'side.title': 'Workspaces',
       'side.filter': 'Filter sessions',
-      'side.classic': 'Classic list (rename, add workspace, …)',
+      'side.classic': 'Classic list (the shipped look)',
+      'side.addWorkspace': 'Add workspace…',
+      'menu.ws.rename': 'Rename workspace…',
+      'menu.ws.remove': 'Remove workspace from DSH…',
+      'menu.showTree': 'Show session tree in the sidebar',
+      'ws.rename.title': 'Rename workspace',
+      'ws.add.title': 'Add workspace',
+      'ws.delete.title': 'Remove workspace?',
+      'ws.delete.prompt': 'Remove "{title}" from DSH?',
+      'ws.delete.note': 'Nothing is deleted on disk — the sessions stay, and the folder can be added again any time.',
+      'ws.field.name': 'Name',
+      'ws.field.path': 'Folder path',
+      'ws.add.placeholder': 'Path to an existing folder, e.g. D:\\projects\\my-game',
+      'ws.action.rename': 'Rename',
+      'ws.action.add': 'Add',
+      'ws.action.remove': 'Remove',
       'side.more': 'Show {count} more sessions',
       'side.less': 'Show fewer',
       'side.newHere': 'New session in this workspace',
@@ -172,7 +187,22 @@ window.__ModuleLoader__.load({
       'state.openClassic': 'In der klassischen Liste hinzufügen',
       'side.title': 'Workspaces',
       'side.filter': 'Sitzungen filtern',
-      'side.classic': 'Klassische Liste (umbenennen, Workspace hinzufügen, …)',
+      'side.classic': 'Klassische Liste (die Original-Ansicht)',
+      'side.addWorkspace': 'Workspace hinzufügen…',
+      'menu.ws.rename': 'Workspace umbenennen…',
+      'menu.ws.remove': 'Workspace aus DSH entfernen…',
+      'menu.showTree': 'Sitzungsbaum in der Seitenleiste zeigen',
+      'ws.rename.title': 'Workspace umbenennen',
+      'ws.add.title': 'Workspace hinzufügen',
+      'ws.delete.title': 'Workspace entfernen?',
+      'ws.delete.prompt': '„{title}“ aus DSH entfernen?',
+      'ws.delete.note': 'Auf der Festplatte wird nichts gelöscht — die Sitzungen bleiben, der Ordner lässt sich jederzeit wieder hinzufügen.',
+      'ws.field.name': 'Name',
+      'ws.field.path': 'Ordnerpfad',
+      'ws.add.placeholder': 'Pfad zu einem vorhandenen Ordner, z. B. D:\\Projekte\\mein-spiel',
+      'ws.action.rename': 'Umbenennen',
+      'ws.action.add': 'Hinzufügen',
+      'ws.action.remove': 'Entfernen',
       'side.more': '{count} weitere Sitzungen anzeigen',
       'side.less': 'Weniger anzeigen',
       'side.newHere': 'Neue Sitzung in diesem Workspace',
@@ -253,7 +283,22 @@ window.__ModuleLoader__.load({
       'state.openClassic': '在经典列表中添加',
       'side.title': '工作区',
       'side.filter': '筛选会话',
-      'side.classic': '经典列表（重命名、添加工作区等）',
+      'side.classic': '经典列表（原版外观）',
+      'side.addWorkspace': '添加工作区…',
+      'menu.ws.rename': '重命名工作区…',
+      'menu.ws.remove': '从 DSH 移除工作区…',
+      'menu.showTree': '在侧边栏显示会话树',
+      'ws.rename.title': '重命名工作区',
+      'ws.add.title': '添加工作区',
+      'ws.delete.title': '移除工作区？',
+      'ws.delete.prompt': '从 DSH 移除“{title}”？',
+      'ws.delete.note': '磁盘上不会删除任何内容 — 会话全部保留，文件夹随时可以重新添加。',
+      'ws.field.name': '名称',
+      'ws.field.path': '文件夹路径',
+      'ws.add.placeholder': '现有文件夹的路径，例如 D:\\projects\\my-game',
+      'ws.action.rename': '重命名',
+      'ws.action.add': '添加',
+      'ws.action.remove': '移除',
       'side.more': '再显示 {count} 个会话',
       'side.less': '收起',
       'side.newHere': '在此工作区新建会话',
@@ -797,6 +842,44 @@ window.__ModuleLoader__.load({
     })()
     const useRenamer = () => useSyncExternalStore(renamer.subscribe, renamer.getState)
 
+    // ───────────────────────────── workspace management ─────────────────────────────
+    /**
+     * Add / rename / remove workspaces — the three things only the classic list could do, so the
+     * tree replaces it completely. One small dialog controller covers all three modes.
+     * Removing deregisters the workspace with the Host; files and session logs stay on disk.
+     */
+    const workspacer = (() => {
+      let state = { open: false, mode: 'add', workspaceId: null, title: '', draft: '', phase: 'idle', error: null }
+      const listeners = new Set()
+      const set = (patch) => { state = { ...state, ...patch }; listeners.forEach((l) => l()) }
+      return {
+        getState: () => state,
+        subscribe: (l) => { listeners.add(l); return () => listeners.delete(l) },
+        openAdd() { set({ open: true, mode: 'add', workspaceId: null, title: '', draft: '', phase: 'idle', error: null }) },
+        openRename(workspaceId, title) { set({ open: true, mode: 'rename', workspaceId, title: title || '', draft: title || '', phase: 'idle', error: null }) },
+        openDelete(workspaceId, title) { set({ open: true, mode: 'delete', workspaceId, title: title || '', draft: '', phase: 'idle', error: null }) },
+        setDraft(draft) { set({ draft }) },
+        close() { if (state.phase !== 'pending') set({ open: false }) },
+        async confirm() {
+          const { mode, workspaceId } = state
+          const value = state.draft.trim()
+          if (state.phase === 'pending') return
+          if (mode !== 'delete' && value === '') return
+          if (mode !== 'add' && !workspaceId) return
+          set({ phase: 'pending', error: null })
+          try {
+            if (mode === 'rename') await host.workspaces.rename(workspaceId, value)
+            else if (mode === 'add') await host.workspaces.create({ path: value })
+            else await host.workspaces.delete(workspaceId)
+            set({ open: false })
+          } catch (error) {
+            set({ phase: 'error', error: String((error && error.message) || error) })
+          }
+        },
+      }
+    })()
+    const useWorkspacer = () => useSyncExternalStore(workspacer.subscribe, workspacer.getState)
+
     // ───────────────────────────── move between sessions ─────────────────────────────
     /** The move controller: pick a new parent for one ordinary session; the links file follows. */
     const mover = (() => {
@@ -1170,6 +1253,46 @@ window.__ModuleLoader__.load({
       )
     }
 
+    // ──────────────────────────── workspace dialogs ────────────────────────────
+    /** Add / rename / remove one workspace; the mode picks the body, the error stays inside. */
+    function WorkspaceDialog() {
+      const s = useWorkspacer()
+      if (!s.open) return null
+      const busy = s.phase === 'pending'
+      const title = s.mode === 'rename' ? t('ws.rename.title') : s.mode === 'add' ? t('ws.add.title') : t('ws.delete.title')
+      const confirmLabel = s.mode === 'rename' ? t('ws.action.rename') : s.mode === 'add' ? t('ws.action.add') : t('ws.action.remove')
+      const footer = h(
+        'div',
+        { className: 'st-foot' },
+        h('button', { type: 'button', className: 'st-btn', onClick: workspacer.close, disabled: busy }, t('dialog.cancel')),
+        s.mode === 'delete'
+          ? h('button', { type: 'button', className: 'st-btn', 'data-danger': 'true', onClick: workspacer.confirm, disabled: busy }, confirmLabel)
+          : h('button', { type: 'button', className: 'st-btn', onClick: workspacer.confirm, disabled: busy || s.draft.trim() === '' }, confirmLabel),
+      )
+      return h(
+        ModalLite,
+        { open: true, onClose: busy ? () => {} : workspacer.close, title, closeLabel: t('dialog.close'), footer },
+        h(
+          'div',
+          { className: 'st-dlg' },
+          s.mode === 'delete'
+            ? [h('p', { key: 'prompt' }, t('ws.delete.prompt', { title: s.title })), h('p', { key: 'note', className: 'st-note-line' }, t('ws.delete.note'))]
+            : h('input', {
+              className: 'st-rename',
+              type: 'text',
+              value: s.draft,
+              'aria-label': s.mode === 'add' ? t('ws.field.path') : t('ws.field.name'),
+              placeholder: s.mode === 'add' ? t('ws.add.placeholder') : undefined,
+              'data-modal-autofocus': true,
+              disabled: busy,
+              onChange: (event) => workspacer.setDraft(event.target.value),
+              onKeyDown: (event) => { if (event.key === 'Enter') { event.preventDefault(); workspacer.confirm() } },
+            }),
+          s.error !== null ? h('div', { className: 'st-err', role: 'alert' }, s.error) : null,
+        ),
+      )
+    }
+
     // ───────────────────────────── shipped-menu entry ─────────────────────────────
     function DeleteMenuItem({ sessionId, displayTitle, useMenuOpenState }) {
       const [, setMenuOpen] = useMenuOpenState()
@@ -1291,6 +1414,18 @@ window.__ModuleLoader__.load({
         label: t('menu.detach'),
         icon: RemoveLinkIcon(),
         run: () => linkStore.move(null, sessionId).catch((error) => flashStore.show(String((error && error.message) || error))),
+      })
+    }
+
+    /** The way back: while the classic list is showing, the session menu offers the tree again. */
+    function ToTreeMenuItem({ useMenuOpenState }) {
+      const mode = useSyncExternalStore(modeStore.subscribe, modeStore.get)
+      if (mode === 'tree') return null
+      return h(ShippedMenuItem, {
+        useMenuOpenState,
+        label: t('menu.showTree'),
+        icon: PanelIcon({ size: 14 }),
+        run: () => setSidebarMode('tree'),
       })
     }
 
@@ -1548,7 +1683,14 @@ window.__ModuleLoader__.load({
       const filtering = filter.trim() !== ''
       let content
       if (loading && tree.length === 0) content = h('div', { className: 'st-note', role: 'status' }, t('state.loading'))
-      else if (tree.length === 0) content = h('div', { className: 'st-note' }, filtering ? t('state.noMatches') : t('state.noWorkspaces'))
+      else if (tree.length === 0) content = h(
+        'div',
+        { className: 'st-note' },
+        filtering ? t('state.noMatches') : t('state.noWorkspaces'),
+        !filtering
+          ? h('button', { type: 'button', className: 'st-btn', style: { marginTop: 8 }, onClick: () => workspacer.openAdd() }, t('side.addWorkspace'))
+          : null,
+      )
       else {
         content = h('div', { role: 'tree', 'aria-label': t('page.title') }, tree.map((ws) => {
           const wsOpen = filtering || !uiState.closedWorkspaces.includes(ws.id)
@@ -1559,7 +1701,25 @@ window.__ModuleLoader__.load({
             { key: ws.id, className: 'st-ws', role: 'none' },
             h(
               'button',
-              { type: 'button', className: 'st-wshead', 'aria-expanded': wsOpen, onClick: () => ui.toggle('closedWorkspaces', ws.id) },
+              {
+                type: 'button',
+                className: 'st-wshead',
+                'aria-expanded': wsOpen,
+                onClick: () => ui.toggle('closedWorkspaces', ws.id),
+                onContextMenu: (event) => {
+                  event.preventDefault()
+                  setMenu({
+                    id: `ws:${ws.id}`,
+                    x: event.clientX,
+                    y: event.clientY,
+                    items: [
+                      { label: t('menu.ws.rename'), run: () => workspacer.openRename(ws.id, ws.title) },
+                      { label: t('menu.ws.remove'), danger: true, run: () => workspacer.openDelete(ws.id, ws.title) },
+                      { label: t('menu.copyPath'), run: () => copyText(ws.path) },
+                    ],
+                  })
+                },
+              },
               Chevron(wsOpen),
               h('span', { className: 'st-wsname' }, ws.title),
               h('span', { className: 'st-wspath', title: ws.path }, ws.path),
@@ -1595,6 +1755,7 @@ window.__ModuleLoader__.load({
             'div',
             { className: 'st-head' },
             h('h2', { className: 'st-title' }, t('page.title')),
+            h('button', { type: 'button', className: 'st-btn', onClick: () => workspacer.openAdd() }, t('side.addWorkspace')),
             mode === 'classic'
               ? h('button', { type: 'button', className: 'st-btn', onClick: () => setSidebarMode('tree') }, t('page.useSidebar'))
               : h('span', { className: 'st-hint' }, t('page.hint')),
@@ -1775,12 +1936,13 @@ window.__ModuleLoader__.load({
       if (loading && tree.length === 0) content = h('div', { className: 'st-note', role: 'status' }, t('state.loading'))
       else if (tree.length === 0 && filtering) content = h('div', { className: 'st-note' }, t('state.noMatches'))
       else if (tree.length === 0) {
-        // A brand-new DSH: nothing to show, and "Add workspace" lives in the classic list.
+        // A brand-new DSH: the tree adds its own first workspace, folder path in — classic stays as the alternative.
         content = h(
           'div',
           { className: 'st-note' },
           h('div', null, t('state.noWorkspaces')),
-          h('button', { type: 'button', className: 'st-btn', style: { marginTop: 8 }, onClick: () => setSidebarMode('classic') }, t('state.openClassic')),
+          h('button', { type: 'button', className: 'st-btn', style: { marginTop: 8 }, onClick: () => workspacer.openAdd() }, t('side.addWorkspace')),
+          h('button', { type: 'button', className: 'st-btn', style: { marginTop: 8, marginLeft: 8 }, onClick: () => setSidebarMode('classic') }, t('state.openClassic')),
         )
       } else {
         content = tree.map((ws) => {
@@ -1809,6 +1971,8 @@ window.__ModuleLoader__.load({
                     y: event.clientY,
                     items: [
                       { label: t('menu.newSession'), run: () => newHere(ws.id) },
+                      { label: t('menu.ws.rename'), run: () => workspacer.openRename(ws.id, ws.title) },
+                      { label: t('menu.ws.remove'), danger: true, run: () => workspacer.openDelete(ws.id, ws.title) },
                       { label: t('menu.copyPath'), run: () => copyText(ws.path) },
                     ],
                   })
@@ -1866,6 +2030,7 @@ window.__ModuleLoader__.load({
             },
             SearchIcon(),
           ),
+          h('button', { type: 'button', className: 'st-hbtn', title: t('side.addWorkspace'), 'aria-label': t('side.addWorkspace'), onClick: () => workspacer.openAdd() }, PlusIcon()),
           h('button', { type: 'button', className: 'st-hbtn', title: t('side.classic'), 'aria-label': t('side.classic'), onClick: () => setSidebarMode('classic') }, ListIcon()),
         ),
         notice !== null ? h('div', { className: 'st-notice', role: 'alert' }, notice) : null,
@@ -1965,6 +2130,7 @@ window.__ModuleLoader__.load({
           ['session-tree.subsession-summary', 860, SubSessionSummaryMenuItem],
           ['session-tree.move-under', 870, MoveUnderMenuItem],
           ['session-tree.detach', 880, DetachMenuItem],
+          ['session-tree.show-tree', 890, ToTreeMenuItem],
         ]
         for (const [id, order, Item] of shippedItems) {
           ctx.slots.inject('sidebar.workspaces.session.menu.item', () => ctx.slots.register(
@@ -1983,6 +2149,10 @@ window.__ModuleLoader__.load({
         ctx.slots.inject('shell.overlay', () => ctx.slots.register(
           { name: 'shell.overlay', id: 'session-tree.move-dialog', locale: NS },
           MoveDialog,
+        ))
+        ctx.slots.inject('shell.overlay', () => ctx.slots.register(
+          { name: 'shell.overlay', id: 'session-tree.workspace-dialog', locale: NS },
+          WorkspaceDialog,
         ))
         ctx.slots.inject('shell.overlay', () => ctx.slots.register(
           { name: 'shell.overlay', id: 'session-tree.toast', locale: NS },
@@ -2019,7 +2189,7 @@ window.__ModuleLoader__.load({
         })
       },
       /** Test hook: the pure pieces — tree builder, move candidates, briefing text, workspace lookup, done tracking — and the string tables. */
-      __test: { buildTree, moveCandidates, buildBriefing, workspaceIdFor, doneStore, forkMessage, linkStore, flashStore, shippedMenuItems: { SubSessionMenuItem, SubSessionSummaryMenuItem, MoveUnderMenuItem, DetachMenuItem, FlashToast }, dictionaries: { en, de, zh }, SidebarBrowser, host },
+      __test: { buildTree, moveCandidates, buildBriefing, workspaceIdFor, doneStore, forkMessage, linkStore, flashStore, workspacer, modeStore, shippedMenuItems: { SubSessionMenuItem, SubSessionSummaryMenuItem, MoveUnderMenuItem, DetachMenuItem, ToTreeMenuItem, FlashToast }, WorkspaceDialog, dictionaries: { en, de, zh }, SidebarBrowser, host },
     }
   },
 })

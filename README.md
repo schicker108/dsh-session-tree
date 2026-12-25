@@ -20,10 +20,10 @@ sidebar:
 
 ### The sidebar tree
 
-On install the sidebar's **Workspaces** section is replaced by the tree. The header has a filter button and a
-**Classic list** button: one click brings the original list back (for renaming or removing a workspace, or adding
-one), and the choice is remembered. A **Session tree** entry in the panel list shows the same tree
-full-width, with a button to put it back in the sidebar.
+On install the sidebar's **Workspaces** section is replaced by the tree. The header has a filter button, an
+**Add workspace…** button and a **Classic list** button: one click brings the original list back, and the choice
+is remembered. A **Session tree** entry in the panel list shows the same tree full-width, with a button to put
+it back in the sidebar.
 
 > Why a replacement and not an addition? The shipped list cannot show rows *inside* rows — there is no extension
 > point for that — so nesting sub-sessions means taking over the section (`sidebar.workspaces`). The Classic switch is
@@ -45,11 +45,13 @@ full-width, with a button to put it back in the sidebar.
   Add sub-session with a summary… · Move under… · Delete permanently…**
   (a row that is someone's linked sub-session also offers **Remove from sub-sessions**;
   a sub-agent row only offers Open, Rename and Copy ID). Same menu in the sidebar and on the full page.
-  Right-click a workspace: **New session here · Copy folder path**; the
-  **+** on a workspace row does the same. Archiving a running session asks before it stops the work.
-- Not in the tree (use *Classic list*): removing or adding a workspace. The classic list's session menu still
-  carries everything the tree can do — *Add sub-session…*, *Add sub-session with a summary…*, *Move under…*, and
-  *Remove from sub-sessions* on linked rows — with failures shown as a toast at the bottom right.
+  Right-click a workspace: **New session here · Rename workspace… · Remove workspace from DSH… ·
+  Copy folder path**; the **+** on a workspace row starts a session there. Archiving a running session asks before it stops the work.
+- Since 0.7.0 nothing is classic-only: the tree adds (**Add workspace…**, folder path in), renames and removes
+  workspaces itself — removing only deregisters it, files and sessions stay on disk. The classic list's session
+  menu carries everything the tree can do — *Add sub-session…*, *Add sub-session with a summary…*, *Move under…*,
+  *Remove from sub-sessions* on linked rows, and **Show session tree in the sidebar** to switch back — with
+  failures shown as a toast at the bottom right.
 - Collapsed to the narrow rail, the sidebar shows a single icon that expands it again.
 - Archived sessions sit in a collapsed **Archived (n)** group per workspace, so you can delete those too.
 - A filter box. A match keeps the session's whole branch; a match deep in a branch keeps just the path to it.
@@ -170,9 +172,9 @@ no external service, no network access, and nothing specific to the machine it w
 Node built-ins; the browser half uses only the `react` and `react-dom` DSH already provides. A test enforces all of that
 (`test/package.test.js`), and the packed tarball was run from an empty folder with no `node_modules` above it.
 
-**On a brand-new DSH.** Install and refresh; that is all. With no workspace yet the sidebar says so and offers a button to
-the Classic list, where the first workspace is added; from then on it fills itself. Nothing is created on disk at install
-time, and no setting needs changing.
+**On a brand-new DSH.** Install and refresh; that is all. With no workspace yet the sidebar says so and offers
+**Add workspace…** (folder path in) right there — no detour through the Classic list. From then on it fills itself.
+Nothing is created on disk at install time, and no setting needs changing.
 
 **On a DSH that is already running, with sessions.** Install it from *Plugins* without restarting DSH (the host part
 hot-loads), then refresh the page once. Your existing workspaces, sessions and sub-sessions appear in the tree
@@ -215,7 +217,7 @@ where noted.
 
 | Check | Result |
 |---|---|
-| Unit tests (`npm test`) — file logic for delete, for the sub-session link file (record / move / detach / prune) and for knowledge digests (caps, clipping, path safety), HTTP rules (link, move and knowledge routes), ghost hiding and startup sweep, tree building with plugin links (nesting, cycle refusal, re-parent guard, filter, move candidates, branch-timestamp order, done marks via the running→idle store), briefing text, rename/sub-session/move wiring, fork failure mapping, the shipped-menu entries (shown on live rows only, detach only when linked, toast on failure), string tables (same keys and `{placeholders}` in en / de / zh, no missing or dead key), no BOM or double-encoded text, standalone package rules, host entry as DSH loads it (5 routes + sweep, incl. an empty home), headless sidebar rendering (empty DSH, loading, first session, sub-sessions, spinner, rail) | 123 / 123 pass |
+| Unit tests (`npm test`) — file logic for delete, for the sub-session link file (record / move / detach / prune) and for knowledge digests (caps, clipping, path safety), HTTP rules (link, move and knowledge routes), ghost hiding and startup sweep, tree building with plugin links (nesting, cycle refusal, re-parent guard, filter, move candidates, branch-timestamp order, done marks via the running→idle store), briefing text, rename/sub-session/move wiring, fork failure mapping, the shipped-menu entries (shown on live rows only, detach only when linked, toast on failure, tree-switch entry in classic mode), workspace add/rename/remove (trimmed input, host calls, error stays in the dialog), string tables (same keys and `{placeholders}` in en / de / zh, no missing or dead key), no BOM or double-encoded text, standalone package rules, host entry as DSH loads it (5 routes + sweep, incl. an empty home), headless sidebar rendering (empty DSH, loading, first session, sub-sessions, spinner, rail) | 129 / 129 pass |
 | The packed tarball, extracted into an empty folder with no `node_modules` above it: modules import, `doctor` passes on an empty and on a missing DSH home, plan / delete / sweep behave on an empty home, the first session can be deleted once it exists | yes |
 | Spinner while a session works, plain dot when it is done (watched live: spinner for ~5 s, then the dot) | yes |
 | **Sidebar tree** replaces the shipped list (all 3 workspaces, counts, nesting, time labels, 0 console errors) | yes |
@@ -245,7 +247,8 @@ re-ordering; the host calls they make (`session.rename`, `session.fork`, `sessio
 the shipped UI's own. The scripted (Playwright) path stays impossible — the routes sit behind the launch-token
 auth gate — and the knowledge briefing's *quality* deserves a human read per session. The 0.4.0 changes
 (branch-timestamp sorting and labels, the green finished-answer dot), the 0.5.0 menu completion (Fork, Pin,
-Archive, Copy Session ID in every menu) and the 0.6.0 classic-list menu entries are unit-tested and await
+Archive, Copy Session ID in every menu), the 0.6.0 classic-list menu entries and the 0.7.0 workspace management
+(add / rename / remove in the tree, *Show session tree in the sidebar* in the classic menu) are unit-tested and await
 their first real-GUI click the same way. What could not be verified here:
 
 - Grandchildren (a sub-session that has sub-sessions of its own) on a live system: none exist on this machine. They
