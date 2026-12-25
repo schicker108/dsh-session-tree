@@ -47,7 +47,9 @@ full-width, with a button to put it back in the sidebar.
   a sub-agent row only offers Open, Rename and Copy ID). Same menu in the sidebar and on the full page.
   Right-click a workspace: **New session here · Copy folder path**; the
   **+** on a workspace row does the same. Archiving a running session asks before it stops the work.
-- Not in the tree (use *Classic list*): removing or adding a workspace.
+- Not in the tree (use *Classic list*): removing or adding a workspace. The classic list's session menu still
+  carries everything the tree can do — *Add sub-session…*, *Add sub-session with a summary…*, *Move under…*, and
+  *Remove from sub-sessions* on linked rows — with failures shown as a toast at the bottom right.
 - Collapsed to the narrow rail, the sidebar shows a single icon that expands it again.
 - Archived sessions sit in a collapsed **Archived (n)** group per workspace, so you can delete those too.
 - A filter box. A match keeps the session's whole branch; a match deep in a branch keeps just the path to it.
@@ -92,6 +94,8 @@ and adds the sub-session fork:
 
 Right-click any session — in the tree **or in the normal sidebar list** — and choose
 **Delete permanently…** (red, just above *Archive session*). The "…" button and the trash icon on a tree row do the same.
+Since 0.6.0 the shipped menu carries the tree's own entries too, just above the delete one, so nothing is
+tree-only anymore — the classic list and the tree offer the same session actions.
 
 <img src="docs/shot-4-sidebar-menu.png" alt="Delete permanently in the shipped session menu" width="230">
 
@@ -211,7 +215,7 @@ where noted.
 
 | Check | Result |
 |---|---|
-| Unit tests (`npm test`) — file logic for delete, for the sub-session link file (record / move / detach / prune) and for knowledge digests (caps, clipping, path safety), HTTP rules (link, move and knowledge routes), ghost hiding and startup sweep, tree building with plugin links (nesting, cycle refusal, re-parent guard, filter, move candidates, branch-timestamp order, done marks via the running→idle store), briefing text, rename/sub-session/move wiring, fork failure mapping, string tables (same keys and `{placeholders}` in en / de / zh, no missing or dead key), no BOM or double-encoded text, standalone package rules, host entry as DSH loads it (5 routes + sweep, incl. an empty home), headless sidebar rendering (empty DSH, loading, first session, sub-sessions, spinner, rail) | 119 / 119 pass |
+| Unit tests (`npm test`) — file logic for delete, for the sub-session link file (record / move / detach / prune) and for knowledge digests (caps, clipping, path safety), HTTP rules (link, move and knowledge routes), ghost hiding and startup sweep, tree building with plugin links (nesting, cycle refusal, re-parent guard, filter, move candidates, branch-timestamp order, done marks via the running→idle store), briefing text, rename/sub-session/move wiring, fork failure mapping, the shipped-menu entries (shown on live rows only, detach only when linked, toast on failure), string tables (same keys and `{placeholders}` in en / de / zh, no missing or dead key), no BOM or double-encoded text, standalone package rules, host entry as DSH loads it (5 routes + sweep, incl. an empty home), headless sidebar rendering (empty DSH, loading, first session, sub-sessions, spinner, rail) | 123 / 123 pass |
 | The packed tarball, extracted into an empty folder with no `node_modules` above it: modules import, `doctor` passes on an empty and on a missing DSH home, plan / delete / sweep behave on an empty home, the first session can be deleted once it exists | yes |
 | Spinner while a session works, plain dot when it is done (watched live: spinner for ~5 s, then the dot) | yes |
 | **Sidebar tree** replaces the shipped list (all 3 workspaces, counts, nesting, time labels, 0 console errors) | yes |
@@ -240,9 +244,9 @@ Add sub-session with a summary…, Move under… / Remove from sub-sessions, and
 re-ordering; the host calls they make (`session.rename`, `session.fork`, `session.create`, `session.prompt`) are
 the shipped UI's own. The scripted (Playwright) path stays impossible — the routes sit behind the launch-token
 auth gate — and the knowledge briefing's *quality* deserves a human read per session. The 0.4.0 changes
-(branch-timestamp sorting and labels, the green finished-answer dot) and the 0.5.0 menu completion (Fork, Pin,
-Archive, Copy Session ID in every menu) are unit-tested and await their first real-GUI click the same way.
-What could not be verified here:
+(branch-timestamp sorting and labels, the green finished-answer dot), the 0.5.0 menu completion (Fork, Pin,
+Archive, Copy Session ID in every menu) and the 0.6.0 classic-list menu entries are unit-tested and await
+their first real-GUI click the same way. What could not be verified here:
 
 - Grandchildren (a sub-session that has sub-sessions of its own) on a live system: none exist on this machine. They
   are covered by unit tests, and the plan code is the same recursion that handled the child level live.

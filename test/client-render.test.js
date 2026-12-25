@@ -45,6 +45,9 @@ const row = (id, extra = {}) => ({ id, displayTitle: id, running: false, blank: 
 
 let SidebarBrowser
 let host
+let shippedMenuItems
+let flashStore
+let linkStore
 
 before(async () => {
   const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
@@ -57,10 +60,16 @@ before(async () => {
     },
     document: { createElement: () => ({}), head: { appendChild() {} } },
     navigator: {},
+    // flashStore schedules a toast timeout; a no-op timer keeps the sandbox honest and the test process free.
+    setTimeout: () => 0,
+    clearTimeout: () => {},
   })
   const mod = definition.factory((name) => (name === 'react' ? React : name === 'react-dom' ? ReactDOM : {}))
   SidebarBrowser = mod.__test.SidebarBrowser
   host = mod.__test.host
+  shippedMenuItems = mod.__test.shippedMenuItems
+  flashStore = mod.__test.flashStore
+  linkStore = mod.__test.linkStore
 })
 
 const show = ({ workspaces, sessions, wide = true }) => {
@@ -129,5 +138,56 @@ describe('the sidebar on a brand-new DSH', () => {
     const out = show({ workspaces: { items: [workspace('w1', 'first', [])] }, sessions: { byId: {} }, wide: false })
     assert.equal(find(out, (n) => n.props.className === 'st-rail').length, 1)
     assert.equal(find(out, (n) => n.props.className === 'st-wshead').length, 0)
+  })
+})
+
+/**
+ * The same components the plugin injects into the SHIPPED session menu (slot
+ * sidebar.workspaces.session.menu.item), so the classic list keeps the tree's own actions.
+ * The sandbox's t() echoes keys, which proves which label was chosen.
+ */
+const menuHook = () => [false, () => {}]
+const renderItem = (Item, { sessionId = 'session-a', links = {}, items = [workspace('w1', 'first', ['session-a'])], archived = [], sessions = { 'session-a': row('session-a') } } = {}) => {
+  host.workspaces = { list: store({ items, archivedSessionIds: archived, pinnedSessionIds: [] }) }
+  host.sessions = { list: store({ ids: Object.keys(sessions), byId: sessions }) }
+  linkStore.set(links)
+  return render(Item({ sessionId, displayTitle: 'A', useMenuOpenState: menuHook }))
+}
+const shipButton = (out) => {
+  const buttons = find(out, (n) => n.props.className === 'st-shipitem-plain')
+  assert.equal(buttons.length, 1, 'one plain menu entry')
+  assert.equal(buttons[0].props.role, 'menuitem')
+  assert.equal(typeof buttons[0].props.onClick, 'function', 'the entry acts on click')
+  return text(buttons[0].kids)
+}
+
+describe('the shipped session menu gets the tree actions (classic list)', () => {
+  const item = (name) => shippedMenuItems[name] // bound in before(); read it per test
+
+  it('a live workspace session gets add sub-session, summary and move under', () => {
+    assert.equal(shipButton(renderItem(item('SubSessionMenuItem'))), 'menu.subsession')
+    assert.equal(shipButton(renderItem(item('SubSessionSummaryMenuItem'))), 'menu.subsessionSummary')
+    assert.equal(shipButton(renderItem(item('MoveUnderMenuItem'))), 'menu.moveUnder')
+  })
+
+  it('archived rows and sub-agent rows get none of them', () => {
+    assert.equal(renderItem(item('SubSessionMenuItem'), { archived: ['session-a'] }), null)
+    assert.equal(renderItem(item('SubSessionSummaryMenuItem'), { archived: ['session-a'] }), null)
+    assert.equal(renderItem(item('MoveUnderMenuItem'), { archived: ['session-a'] }), null)
+    // A sub-agent: the host parents it and no workspace lists it.
+    const subagent = { 'kid-1': row('kid-1', { parentId: 'session-a', origin: 'subagent' }) }
+    assert.equal(renderItem(item('SubSessionMenuItem'), { items: [], sessions: subagent, sessionId: 'kid-1' }), null)
+    assert.equal(renderItem(item('MoveUnderMenuItem'), { items: [], sessions: subagent, sessionId: 'kid-1' }), null)
+  })
+
+  it('remove from sub-sessions appears only on a linked row', () => {
+    assert.equal(renderItem(item('DetachMenuItem')), null, 'not linked: no entry')
+    assert.equal(shipButton(renderItem(item('DetachMenuItem'), { links: { 'session-a': 'parent-x' } })), 'menu.detach')
+  })
+
+  it('a failure from any of them surfaces as a toast, since the classic list has no notice bar', () => {
+    assert.equal(render(item('FlashToast')()), null, 'quiet when there is nothing to say')
+    flashStore.show('the link was refused')
+    assert.match(text(render(item('FlashToast')())), /the link was refused/)
   })
 })

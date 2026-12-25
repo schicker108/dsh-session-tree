@@ -352,6 +352,9 @@ window.__ModuleLoader__.load({
 .st-shipitem{display:flex;width:100%;align-items:center;gap:6px;min-height:34px;padding:0 8px;border:none;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-state-error-primary);font:inherit;font-size:13px;text-align:left;cursor:pointer}
 .st-shipitem:hover,.st-shipitem:focus-visible{outline:none;background:var(--dsw-alias-interactive-bg-hover-danger,var(--dsw-alias-interactive-bg-hover))}
 .st-shipicon{flex:none;display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px}
+.st-shipitem-plain{display:flex;width:100%;align-items:center;gap:6px;min-height:34px;padding:0 8px;border:none;border-radius:var(--dsw-radius-sm);background:transparent;color:inherit;font:inherit;font-size:13px;text-align:left;cursor:pointer}
+.st-shipitem-plain:hover,.st-shipitem-plain:focus-visible{outline:none;background:var(--dsw-alias-interactive-bg-hover)}
+.st-toast{position:fixed;right:16px;bottom:16px;z-index:2147483000;max-width:420px;padding:7px 11px;border:.5px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-primary);font-size:12px;line-height:17px;box-shadow:0 8px 28px rgba(0,0,0,.28)}
 .st-dlg{display:flex;flex-direction:column;gap:10px;font-size:13px;line-height:19px}
 .st-dlg p{margin:0}
 .st-note-line{color:var(--dsw-alias-label-secondary)}
@@ -689,6 +692,8 @@ window.__ModuleLoader__.load({
       return {
         get: () => links,
         subscribe: (l) => { listeners.add(l); return () => listeners.delete(l) },
+        /** Replace the cached map directly (used by the tests; the app always goes through the host). */
+        set,
         /** Re-read the recorded links from the host; failures leave the last-known map in place. */
         async reload() {
           try {
@@ -1182,6 +1187,111 @@ window.__ModuleLoader__.load({
         h('span', { className: 'st-shipicon' }, TrashIcon()),
         h('span', null, t('menu.delete')),
       )
+    }
+
+    // ─────────────────────── shipped-menu entries, part two ───────────────────────
+    // The classic list stays useful: the tree's own actions ride along in the shipped
+    // session menu, right above the delete entry. Each decides from the live snapshots
+    // whether it applies to its row, and says so with null when it does not.
+
+    /** A one-line toast for actions run outside the tree views, where no notice bar is mounted. */
+    const flashStore = (() => {
+      let state = { message: null }
+      let timer = null
+      const listeners = new Set()
+      const set = (message) => { state = { message }; listeners.forEach((l) => l()) }
+      return {
+        get: () => state,
+        subscribe: (l) => { listeners.add(l); return () => listeners.delete(l) },
+        show(message) {
+          set(String(message))
+          if (timer !== null) clearTimeout(timer)
+          timer = setTimeout(() => { timer = null; set(null) }, 7000)
+        },
+      }
+    })()
+    function FlashToast() {
+      const state = useSyncExternalStore(flashStore.subscribe, flashStore.get)
+      if (state.message === null) return null
+      return h('div', { className: 'st-toast', role: 'status' }, state.message)
+    }
+
+    const BranchIcon = () => h('svg', iconProps, h('path', { d: 'M4.3 4.4V11.6M11.7 4.2v1.1a2.9 2.9 0 0 1-2.9 2.9H5.9' }), h('circle', { cx: 4.3, cy: 13.1, r: 1.5 }), h('circle', { cx: 4.3, cy: 2.9, r: 1.5 }), h('circle', { cx: 11.7, cy: 2.7, r: 1.2 }))
+    const DocIcon = () => h('svg', iconProps, h('path', { d: 'M4 2.2h5l3 3v8.6H4zM9 2.2v3h3M6.2 8h3.6M6.2 10.4h3.6' }))
+    const MoveIcon = () => h('svg', iconProps, h('path', { d: 'M3 2.8v4.5a2.6 2.6 0 0 0 2.6 2.6h7.9M11 7.4l3 2.5-3 2.5' }))
+    const RemoveLinkIcon = () => h('svg', iconProps, h('path', { d: 'M4.5 4.5l7 7M11.5 4.5l-7 7' }))
+
+    /** One plain (non-danger) entry of the shipped session menu; it closes the menu before acting. */
+    function ShippedMenuItem({ useMenuOpenState, label, icon, run }) {
+      const [, setMenuOpen] = useMenuOpenState()
+      return h(
+        'button',
+        {
+          type: 'button',
+          role: 'menuitem',
+          className: 'st-shipitem-plain',
+          onClick: () => {
+            setMenuOpen(false)
+            run()
+          },
+        },
+        h('span', { className: 'st-shipicon' }, icon),
+        h('span', null, label),
+      )
+    }
+
+    /** A row is a plain workspace session when its workspace lists it, it is not archived, and the host does not parent it (sub-agents are not ours to nest). */
+    const isLiveWorkspaceSession = (workspaces, sessions, sessionId) =>
+      ((workspaces && workspaces.items) || []).some((ws) => (ws.sessionIds || []).includes(sessionId)) &&
+      !((workspaces && workspaces.archivedSessionIds) || []).includes(sessionId) &&
+      !(((sessions && sessions.byId) || {})[sessionId] || {}).parentId
+
+    function SubSessionMenuItem({ sessionId, useMenuOpenState }) {
+      const workspaces = useStore(host.workspaces.list)
+      const sessions = useStore(host.sessions.list)
+      if (!isLiveWorkspaceSession(workspaces, sessions, sessionId)) return null
+      return h(ShippedMenuItem, {
+        useMenuOpenState,
+        label: t('menu.subsession'),
+        icon: BranchIcon(),
+        run: () => createSubSession(sessionId).catch((error) => flashStore.show(subSessionMessage(error))),
+      })
+    }
+
+    function SubSessionSummaryMenuItem({ sessionId, displayTitle, useMenuOpenState }) {
+      const workspaces = useStore(host.workspaces.list)
+      const sessions = useStore(host.sessions.list)
+      if (!isLiveWorkspaceSession(workspaces, sessions, sessionId)) return null
+      return h(ShippedMenuItem, {
+        useMenuOpenState,
+        label: t('menu.subsessionSummary'),
+        icon: DocIcon(),
+        run: () => createKnowledgeSubSession(sessionId, displayTitle, workspaceIdFor(workspaces, sessionId)).catch((error) => flashStore.show(subSessionMessage(error))),
+      })
+    }
+
+    function MoveUnderMenuItem({ sessionId, displayTitle, useMenuOpenState }) {
+      const workspaces = useStore(host.workspaces.list)
+      const sessions = useStore(host.sessions.list)
+      const links = useSyncExternalStore(linkStore.subscribe, linkStore.get)
+      if (!isLiveWorkspaceSession(workspaces, sessions, sessionId)) return null
+      return h(ShippedMenuItem, {
+        useMenuOpenState,
+        label: t('menu.moveUnder'),
+        icon: MoveIcon(),
+        run: () => mover.open(sessionId, displayTitle, moveCandidates(sessionId, sessions, links, workspaces.archivedSessionIds)),
+      })
+    }
+
+    function DetachMenuItem({ sessionId, useMenuOpenState }) {
+      const links = useSyncExternalStore(linkStore.subscribe, linkStore.get)
+      if (links[sessionId] === undefined) return null
+      return h(ShippedMenuItem, {
+        useMenuOpenState,
+        label: t('menu.detach'),
+        icon: RemoveLinkIcon(),
+        run: () => linkStore.move(null, sessionId).catch((error) => flashStore.show(String((error && error.message) || error))),
+      })
     }
 
     // ───────────────────────────── tree page ─────────────────────────────
@@ -1848,6 +1958,20 @@ window.__ModuleLoader__.load({
           { name: 'sidebar.workspaces.session.menu.item', id: 'session-tree.delete', order: 900 },
           DeleteMenuItem,
         ))
+        // The classic list keeps everything the tree could do: the plugin's own session actions
+        // ride along in the shipped session menu, just above the delete entry.
+        const shippedItems = [
+          ['session-tree.subsession', 850, SubSessionMenuItem],
+          ['session-tree.subsession-summary', 860, SubSessionSummaryMenuItem],
+          ['session-tree.move-under', 870, MoveUnderMenuItem],
+          ['session-tree.detach', 880, DetachMenuItem],
+        ]
+        for (const [id, order, Item] of shippedItems) {
+          ctx.slots.inject('sidebar.workspaces.session.menu.item', () => ctx.slots.register(
+            { name: 'sidebar.workspaces.session.menu.item', id, order },
+            Item,
+          ))
+        }
         ctx.slots.inject('shell.overlay', () => ctx.slots.register(
           { name: 'shell.overlay', id: 'session-tree.delete-dialog', locale: NS },
           DeleteDialog,
@@ -1859,6 +1983,10 @@ window.__ModuleLoader__.load({
         ctx.slots.inject('shell.overlay', () => ctx.slots.register(
           { name: 'shell.overlay', id: 'session-tree.move-dialog', locale: NS },
           MoveDialog,
+        ))
+        ctx.slots.inject('shell.overlay', () => ctx.slots.register(
+          { name: 'shell.overlay', id: 'session-tree.toast', locale: NS },
+          FlashToast,
         ))
         // Read the recorded sub-session links once the host is reachable; the tree already drew the
         // host parent links, and these fill in the plugin's own nesting from here.
@@ -1891,7 +2019,7 @@ window.__ModuleLoader__.load({
         })
       },
       /** Test hook: the pure pieces — tree builder, move candidates, briefing text, workspace lookup, done tracking — and the string tables. */
-      __test: { buildTree, moveCandidates, buildBriefing, workspaceIdFor, doneStore, forkMessage, dictionaries: { en, de, zh }, SidebarBrowser, host },
+      __test: { buildTree, moveCandidates, buildBriefing, workspaceIdFor, doneStore, forkMessage, linkStore, flashStore, shippedMenuItems: { SubSessionMenuItem, SubSessionSummaryMenuItem, MoveUnderMenuItem, DetachMenuItem, FlashToast }, dictionaries: { en, de, zh }, SidebarBrowser, host },
     }
   },
 })
