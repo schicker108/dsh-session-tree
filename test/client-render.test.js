@@ -131,6 +131,25 @@ describe('the sidebar on a brand-new DSH', () => {
     assert.equal(find(showFly('w2', 'second'), (n) => n.props.className === 'st-row').length, 1, 'a workspace added later appears with no code change')
   })
 
+  it('quiet sessions stay hidden, but working, finished and open ones surface on the sidebar itself', () => {
+    const out = show({
+      workspaces: { items: [workspace('w1', 'first', ['act-1', 'act-2', 'act-quiet'])] },
+      sessions: {
+        byId: {
+          'act-1': row('act-1', { running: true }),
+          'act-2': row('act-2', { retainedBy: { mainView: 1 } }),
+          'act-quiet': row('act-quiet'),
+        },
+      },
+    })
+    assert.match(text(out), /now\.heading/)
+    const rows = find(out, (n) => n.props.className === 'st-row')
+    assert.equal(rows.length, 2, 'the working one and the open one; the quiet one stays in its flyout')
+    assert.equal(find(rows[0], (n) => n.props.className === 'st-spin').length, 1, 'spinner on the working row')
+    assert.equal(rows[1].props['data-selected'], 'true', 'the session open in the main view is highlighted')
+    assert.equal(find(rows[1], (n) => n.props.className === 'st-wstag').length, 1, 'and the row says which workspace it lives in')
+  })
+
   it('the flyout opens the whole nesting and marks busy work; the sidebar row mirrors the status', () => {
     show({
       workspaces: { items: [workspace('w1', 'first', ['session-a', 'session-b'])] },

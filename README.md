@@ -4,9 +4,11 @@ A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) bundle tha
 sidebar:
 
 1. **The sidebar becomes your workspaces.** Each row is a workspace — with a spinner while something inside is
-   working and a green dot when an answer finished unseen. Hover (or click to pin open) and a panel appears beside
-   it: that workspace's sessions and sub-sessions, the whole nesting click-through, searchable and scrollable, with
-   working and freshly-finished sessions at the top.
+   working and a green dot when an answer finished unseen. And you are never lost: anything **happening now** —
+   a session working, an answer finished while nobody watched, or simply the session open in the main view —
+   sits at the top of the sidebar itself, tagged with its workspace, one click away. Hover (or click to pin
+   open) a workspace and a panel appears beside it: its sessions and sub-sessions, the whole nesting
+   click-through, searchable and scrollable, with working and freshly-finished sessions at the top.
 2. **Rename and sub-sessions in the menu.** The shipped rename dialog lived inside the list the tree replaces,
    so the tree brings it back; *Add sub-session…* forks a session (the child starts with the parent's full
    context) and nests it under the parent — *Add sub-session with a summary…* instead starts an **empty** session
@@ -34,6 +36,9 @@ as a page, with a button to put it back in the sidebar.
 > (The shipped *View options → Group by → Workspace Tree* is a different layout of the same sessions; checked on a live
 > install, it does not nest sub-sessions under their parent.)
 
+- **Happening now** heads the list whenever anything asks to be seen: sessions working, answers finished unseen,
+  and the session open in the main view — from every workspace at once, tagged with where they live. They leave
+  the list on their own when the work is watched, done or opened.
 - Hover opens a workspace's panel; a click pins it open, another click, `Esc` or opening a session closes it. Inside:
   workspace → sessions → sub-sessions, nested to any depth, all open and clickable, all of them — no show-more.
   A search field filters by title (a match keeps the session's whole branch; a match deep in a branch keeps just the
@@ -224,7 +229,7 @@ where noted.
 
 | Check | Result |
 |---|---|
-| Unit tests (`npm test`) — file logic for delete, for the sub-session link file (record / move / detach / prune) and for knowledge digests (caps, clipping, path safety), HTTP rules (link, move and knowledge routes), ghost hiding and startup sweep, tree building with plugin links (nesting, cycle refusal, re-parent guard, filter, move candidates, branch-timestamp order, flyout priority order, workspace status aggregates, done marks via the running→idle store), briefing text, rename/sub-session/move wiring, fork failure mapping, the shipped-menu entries (shown on live rows only, detach only when linked, toast on failure, tree-switch entry in classic mode), workspace add/rename/remove (trimmed input, host calls, error stays in the dialog), string tables (same keys and `{placeholders}` in en / de / zh, no missing or dead key), no BOM or double-encoded text, standalone package rules, host entry as DSH loads it (5 routes + sweep, incl. an empty home), headless sidebar rendering (empty DSH, loading, workspace rows and their status marks, the hover panel: full nesting open, search field, click-through closes, finished-unseen dot; rail) | 136 / 136 pass |
+| Unit tests (`npm test`) — file logic for delete, for the sub-session link file (record / move / detach / prune) and for knowledge digests (caps, clipping, path safety), HTTP rules (link, move and knowledge routes), ghost hiding and startup sweep, tree building with plugin links (nesting, cycle refusal, re-parent guard, filter, move candidates, branch-timestamp order, flyout priority order, workspace status aggregates, the happening-now list, done marks via the running→idle store), briefing text, rename/sub-session/move wiring, fork failure mapping, the shipped-menu entries (shown on live rows only, detach only when linked, toast on failure, tree-switch entry in classic mode), workspace add/rename/remove (trimmed input, host calls, error stays in the dialog), string tables (same keys and `{placeholders}` in en / de / zh, no missing or dead key), no BOM or double-encoded text, standalone package rules, host entry as DSH loads it (5 routes + sweep, incl. an empty home), headless sidebar rendering (empty DSH, loading, workspace rows and their status marks, the hover panel: full nesting open, search field, click-through closes, finished-unseen dot; the happening-now rows; rail) | 138 / 138 pass |
 | The packed tarball, extracted into an empty folder with no `node_modules` above it: modules import, `doctor` passes on an empty and on a missing DSH home, plan / delete / sweep behave on an empty home, the first session can be deleted once it exists | yes |
 | Spinner while a session works, plain dot when it is done (watched live: spinner for ~5 s, then the dot) | yes |
 | **Sidebar tree** replaces the shipped list (all 3 workspaces, counts, nesting, time labels, 0 console errors) | yes |
@@ -255,8 +260,9 @@ the shipped UI's own. The scripted (Playwright) path stays impossible — the ro
 auth gate — and the knowledge briefing's *quality* deserves a human read per session. The 0.4.0 changes
 (branch-timestamp sorting and labels, the green finished-answer dot), the 0.5.0 menu completion (Fork, Pin,
 Archive, Copy Session ID in every menu), the 0.6.0 classic-list menu entries, the 0.7.0 workspace management
-(add / rename / remove in the tree, *Show session tree in the sidebar* in the classic menu) and the 0.8.0 hover
-sidebar (workspace rows with status marks, flyout panel with search, full nesting and working-first order) are
+(add / rename / remove in the tree, *Show session tree in the sidebar* in the classic menu), the 0.8.0 hover
+sidebar (workspace rows with status marks, flyout panel with search, full nesting and working-first order) and the
+0.9.0 *Happening now* list (working / finished-unseen / open-in-view sessions surfaced on the sidebar itself) are
 unit-tested and await their first real-GUI click the same way. Hover timing, panel placement and the pointer travel
 from row into panel are the kind of thing only a live mouse can judge — expect to give that a spin.
 What could not be verified here:

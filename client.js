@@ -90,6 +90,7 @@ window.__ModuleLoader__.load({
       'dialog.ok': 'Done',
       'state.openClassic': 'Add one in the Classic list',
       'side.title': 'Workspaces',
+      'now.heading': 'Happening now',
       'side.filter': 'Filter sessions',
       'side.classic': 'Classic list (the shipped look)',
       'side.addWorkspace': 'Add workspace…',
@@ -184,6 +185,7 @@ window.__ModuleLoader__.load({
       'dialog.ok': 'Fertig',
       'state.openClassic': 'In der klassischen Liste hinzufügen',
       'side.title': 'Workspaces',
+      'now.heading': 'Jetzt aktiv',
       'side.filter': 'Sitzungen filtern',
       'side.classic': 'Klassische Liste (die Original-Ansicht)',
       'side.addWorkspace': 'Workspace hinzufügen…',
@@ -278,6 +280,7 @@ window.__ModuleLoader__.load({
       'dialog.ok': '完成',
       'state.openClassic': '在经典列表中添加',
       'side.title': '工作区',
+      'now.heading': '当前进行中',
       'side.filter': '筛选会话',
       'side.classic': '经典列表（原版外观）',
       'side.addWorkspace': '添加工作区…',
@@ -386,6 +389,7 @@ window.__ModuleLoader__.load({
 .st-flybody{overflow-y:auto;max-height:420px;min-width:0}
 .st-row[data-selected="true"]{background:var(--dsw-alias-interactive-bg-hover)}
 .st-time{flex:none;font-size:11px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}
+.st-wstag{flex:0 1 auto;max-width:84px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;line-height:15px;color:var(--dsw-alias-label-tertiary)}
 .st-morebtn{margin:2px 0 2px 24px;padding:3px 8px;border:none;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:12px;text-align:left;cursor:pointer}
 .st-morebtn:hover,.st-morebtn:focus-visible{outline:none;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}
 .st-notice{margin:2px 4px 6px;padding:5px 8px;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-state-error-primary);font-size:12px;line-height:17px}
@@ -543,6 +547,29 @@ window.__ModuleLoader__.load({
         })
       }
       return result
+    }
+
+    /**
+     * Sessions that ask to be seen right now, flattened from the whole tree and tagged with
+     * their workspace: working, finished while nobody watched, or the one open in the main view.
+     * Attention first (working, then finished, then the open one), newest within each group.
+     */
+    function buildActive(tree) {
+      const hits = []
+      const seen = new Set()
+      const walk = (nodes, wsTitle) => {
+        for (const node of nodes) {
+          if (!seen.has(node.id) && (node.running || node.done || node.selected)) {
+            seen.add(node.id)
+            hits.push({ ...node, children: [], descendants: 0, wsTitle })
+          }
+          walk(node.children, wsTitle)
+        }
+      }
+      for (const ws of tree) { walk(ws.top, ws.title); walk(ws.archived, ws.title) }
+      const rank = (node) => (node.running ? 0 : node.done ? 1 : 2)
+      hits.sort((a, b) => rank(a) - rank(b) || b.activeAt - a.activeAt)
+      return hits
     }
 
     /**
@@ -1620,6 +1647,46 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /**
+     * One line of the sidebar's "Happening now": a session from any workspace that is working,
+     * finished unseen or open in the main view. Flat on purpose — it stands outside its tree.
+     */
+    function NowRow({ node, ctx, menuId, onMenu }) {
+      return h(
+        'div',
+        {
+          className: 'st-row',
+          role: 'treeitem',
+          tabIndex: 0,
+          'aria-level': 1,
+          'data-selected': node.selected ? 'true' : 'false',
+          'data-menu': menuId === node.id ? 'true' : 'false',
+          style: { paddingLeft: 10 },
+          onClick: () => ctx.open(node),
+          onKeyDown: (event) => {
+            if (event.key === 'Enter') { event.preventDefault(); ctx.open(node) }
+            else if (event.key === 'Delete' && node.top) { event.preventDefault(); ctx.remove(node) }
+            else if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+              event.preventDefault()
+              const box = event.currentTarget.getBoundingClientRect()
+              onMenu({ node, depth: 0, x: box.left + 24, y: box.bottom })
+            }
+          },
+          onContextMenu: (event) => { event.preventDefault(); onMenu({ node, depth: 0, x: event.clientX, y: event.clientY }) },
+        },
+        h('span', { className: 'st-chev', 'aria-hidden': 'true' }),
+        node.running
+          ? h('span', { className: 'st-spin', role: 'img', 'aria-label': t('row.running'), title: t('row.running') })
+          : node.done
+            ? h('span', { className: 'st-dot st-dot-done', role: 'img', 'aria-label': t('row.done'), title: t('row.done') })
+            : h('span', { className: 'st-dot' }),
+        h('span', { className: 'st-rowname', title: node.title }, node.title),
+        h('span', { className: 'st-wstag', title: node.wsTitle }, node.wsTitle),
+        node.pinned ? h('span', { className: 'st-pin', title: t('row.pinned') }, '★') : null,
+        ctx.time ? h('span', { className: 'st-time', title: t('time.branch') }, ctx.time(node)) : null,
+      )
+    }
+
     function TreePage({ ctx }) {
       const workspaces = useStore(ctx.workspaces.list)
       const sessions = useStore(ctx.sessions.list)
@@ -2044,9 +2111,14 @@ window.__ModuleLoader__.load({
           h('button', { type: 'button', className: 'st-btn', style: { marginTop: 8, marginLeft: 8 }, onClick: () => setSidebarMode('classic') }, t('state.openClassic')),
         )
       } else {
-        // The sidebar itself lists workspaces only; each one's sessions live in the flyout that
-        // hovers beside the row — scrollable, searchable, and the whole nesting click-through.
-        content = tree.map((ws) => h(
+        // The sidebar lists workspaces — plus whatever asks to be seen RIGHT NOW (working,
+        // finished unseen, or the session open in the main view), flattened out of the trees
+        // and tagged with its workspace. The rest of each workspace lives in the flyout.
+        const active = buildActive(tree)
+        content = [
+          active.length > 0 ? h('div', { key: 'now', className: 'st-note', style: { marginTop: 4, paddingLeft: 8 } }, t('now.heading')) : null,
+          ...active.map((node) => h(NowRow, { key: node.id, node, ctx: rowCtx, menuId: menu && menu.id, onMenu: openRowMenu })),
+          ...tree.map((ws) => h(
           'div',
           { key: ws.id, className: 'st-ws', role: 'none' },
           h(
@@ -2092,7 +2164,8 @@ window.__ModuleLoader__.load({
             ),
             h('span', { className: 'st-count' }, ws.total),
           ),
-        ))
+        )),
+        ]
       }
 
       const flyWs = fly === null ? null : tree.find((w) => w.id === fly.id) || null
@@ -2267,7 +2340,7 @@ window.__ModuleLoader__.load({
         })
       },
       /** Test hook: the pure pieces — tree builder, move candidates, briefing text, workspace lookup, done tracking — and the string tables. */
-      __test: { buildTree, moveCandidates, buildBriefing, workspaceIdFor, doneStore, forkMessage, linkStore, flashStore, workspacer, modeStore, shippedMenuItems: { SubSessionMenuItem, SubSessionSummaryMenuItem, MoveUnderMenuItem, DetachMenuItem, ToTreeMenuItem, FlashToast }, WorkspaceDialog, WorkspaceFlyout, dictionaries: { en, de, zh }, SidebarBrowser, host },
+      __test: { buildTree, buildActive, moveCandidates, buildBriefing, workspaceIdFor, doneStore, forkMessage, linkStore, flashStore, workspacer, modeStore, shippedMenuItems: { SubSessionMenuItem, SubSessionSummaryMenuItem, MoveUnderMenuItem, DetachMenuItem, ToTreeMenuItem, FlashToast }, WorkspaceDialog, WorkspaceFlyout, dictionaries: { en, de, zh }, SidebarBrowser, host },
     }
   },
 })

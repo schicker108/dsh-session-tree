@@ -4,6 +4,7 @@ import { before, describe, it } from 'node:test'
 import vm from 'node:vm'
 
 let buildTree
+let buildActive
 let moveCandidates
 let buildBriefing
 let workspaceIdFor
@@ -29,6 +30,7 @@ before(async () => {
   // The builder runs in a vm realm, so its arrays have a foreign prototype; a JSON round trip
   // hands the assertions plain same-realm values.
   buildTree = (input) => JSON.parse(JSON.stringify(module.__test.buildTree(input)))
+  buildActive = (tree) => JSON.parse(JSON.stringify(module.__test.buildActive(tree)))
   moveCandidates = (...args) => JSON.parse(JSON.stringify(module.__test.moveCandidates(...args)))
   buildBriefing = (...args) => module.__test.buildBriefing(...args)
   workspaceIdFor = (...args) => module.__test.workspaceIdFor(...args)
@@ -339,6 +341,22 @@ describe('flyout order (attention first)', () => {
   it('pinned still leads the flyout', () => {
     const tree = buildTree({ ...stage(), pinned: ['s-old'], priority: true })
     assert.equal(tree[0].top[0].id, 's-old')
+  })
+})
+
+describe('the happening-now list (sessions that ask to be seen)', () => {
+  it('picks working, finished and open sessions out of every tree, attention first', () => {
+    const data = world()
+    data.sessions.byId['session-c'].running = true // something working in the other workspace
+    data.sessions.byId['kid-2'].running = true // nested deep, must still surface
+    data.sessions.byId['session-a'].retainedBy = { mainView: 1 } // the one open in the main view
+    const tree = buildTree({ ...data, done: ['session-b'] })
+    const active = buildActive(tree)
+    assert.deepEqual(active.map((n) => n.id), ['kid-2', 'session-c', 'session-b', 'session-a'],
+      'working newest first, then finished, then the open one')
+    assert.deepEqual(active.map((n) => n.wsTitle), ['Alpha', 'Beta', 'Alpha', 'Alpha'], 'each row says where it lives')
+    assert.deepEqual(active.map((n) => n.children.length), [0, 0, 0, 0], 'flat rows, not branches')
+    assert.equal(buildActive(buildTree(world())).length, 0, 'a quiet world shows nothing')
   })
 })
 

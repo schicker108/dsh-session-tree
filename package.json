@@ -1,6 +1,6 @@
 {
   "name": "@local/session-tree",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "description": "Turns the sidebar's Workspaces list into a workspace > session > sub-session tree, newest activity first, and adds Rename, Add-sub-session (full copy or knowledge-only), Move-under and a permanent Delete to the session menu. Standalone, zero dependencies.",
   "keywords": ["dsh", "dsh-plugin", "sessions", "workspaces", "sidebar", "deepseek-harness"],
