@@ -5,6 +5,7 @@ import vm from 'node:vm'
 
 let buildTree
 let buildActive
+let buildPinned
 let moveCandidates
 let buildBriefing
 let workspaceIdFor
@@ -31,6 +32,7 @@ before(async () => {
   // hands the assertions plain same-realm values.
   buildTree = (input) => JSON.parse(JSON.stringify(module.__test.buildTree(input)))
   buildActive = (tree) => JSON.parse(JSON.stringify(module.__test.buildActive(tree)))
+  buildPinned = (tree) => JSON.parse(JSON.stringify(module.__test.buildPinned(tree)))
   moveCandidates = (...args) => JSON.parse(JSON.stringify(module.__test.moveCandidates(...args)))
   buildBriefing = (...args) => module.__test.buildBriefing(...args)
   workspaceIdFor = (...args) => module.__test.workspaceIdFor(...args)
@@ -357,6 +359,19 @@ describe('the happening-now list (sessions that ask to be seen)', () => {
     assert.deepEqual(active.map((n) => n.wsTitle), ['Alpha', 'Beta', 'Alpha', 'Alpha'], 'each row says where it lives')
     assert.deepEqual(active.map((n) => n.children.length), [0, 0, 0, 0], 'flat rows, not branches')
     assert.equal(buildActive(buildTree(world())).length, 0, 'a quiet world shows nothing')
+  })
+})
+
+describe('the pinned list (the starred ones, on the sidebar itself)', () => {
+  it('flattens starred sessions from every tree, newest first, archived left out', () => {
+    const tree = buildTree({ ...world(), pinned: ['session-b', 'kid-2'] })
+    const pinned = buildPinned(tree)
+    assert.deepEqual(pinned.map((n) => n.id), ['kid-2', 'session-b'], 'newest activity first, nested rows included')
+    assert.deepEqual(pinned.map((n) => n.wsTitle), ['Alpha', 'Alpha'], 'each row says where it lives')
+    assert.deepEqual(pinned.map((n) => n.children.length), [0, 0], 'flat rows')
+    const archived = buildTree({ ...world(), pinned: ['session-b'], archived: ['session-b'] })
+    assert.deepEqual(buildPinned(archived).map((n) => n.id), [], 'an archived pin stays in the archive group')
+    assert.deepEqual(buildPinned(buildTree(world())), [], 'nothing starred, nothing listed')
   })
 })
 

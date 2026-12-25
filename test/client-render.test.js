@@ -82,14 +82,20 @@ before(async () => {
   doneStore = mod.__test.doneStore
 })
 
+const pins = [] // host.workspaces.pin/unpinSession calls, recorded for the star tests
 const show = ({ workspaces, sessions, wide = true }) => {
-  host.workspaces = { list: store({ items: workspaces.items, archivedSessionIds: [], pinnedSessionIds: [], phase: workspaces.phase ?? 'ready', state: 'idle', error: null }), archiveSession: async () => {} }
+  host.workspaces = {
+    list: store({ items: workspaces.items, archivedSessionIds: workspaces.archivedSessionIds ?? [], pinnedSessionIds: workspaces.pinnedSessionIds ?? [], phase: workspaces.phase ?? 'ready', state: 'idle', error: null }),
+    archiveSession: async () => {},
+    pinSession: async (id) => { pins.push(['pin', id]) },
+    unpinSession: async (id) => { pins.push(['unpin', id]) },
+  }
   host.sessions = { list: store({ ids: Object.keys(sessions.byId ?? {}), byId: sessions.byId ?? {}, phase: sessions.phase ?? 'ready', projectionsBySession: {} }) }
   return render(SidebarBrowser({ wide, expandSidebar: () => {} }))
 }
 
 /** The flyout reads the same host state show() just seeded; call show() first. */
-const flyCtx = { compact: true, allOpen: true, open: () => {}, remove: () => {}, time: () => 'now' }
+const flyCtx = { compact: true, allOpen: true, open: () => {}, remove: () => {}, pin: (node) => { pins.push(['flystar', node.id]) }, time: () => 'now' }
 const showFly = (wsId, title, extra = {}) => render(WorkspaceFlyout({
   wsId, title, x: 0, y: 0, menuId: null, ctx: flyCtx,
   onMenu: () => {}, onNew: () => {}, onClose: () => {}, onEnter: () => {}, onLeave: () => {}, ...extra,
@@ -148,6 +154,32 @@ describe('the sidebar on a brand-new DSH', () => {
     assert.equal(find(rows[0], (n) => n.props.className === 'st-spin').length, 1, 'spinner on the working row')
     assert.equal(rows[1].props['data-selected'], 'true', 'the session open in the main view is highlighted')
     assert.equal(find(rows[1], (n) => n.props.className === 'st-wstag').length, 1, 'and the row says which workspace it lives in')
+  })
+
+  it('a starred session gets its own pinned block on the sidebar, separate from the now list', () => {
+    pins.length = 0
+    const out = show({
+      workspaces: { items: [workspace('w1', 'first', ['pin-1', 'act-1'])], pinnedSessionIds: ['pin-1'] },
+      sessions: { byId: { 'pin-1': row('pin-1'), 'act-1': row('act-1', { running: true }) } },
+    })
+    assert.match(text(out), /pinned\.heading/)
+    assert.match(text(out), /now\.heading/)
+    const rows = find(out, (n) => n.props.className === 'st-row')
+    assert.equal(rows.length, 2, 'one pinned row and one now row')
+    const stars = find(out, (n) => n.props.className === 'st-star')
+    assert.equal(find(rows[0], (n) => n.props.className === 'st-star')[0].props['data-pinned'], 'true', 'the pinned row shows a filled star')
+    stars[0].props.onClick({ stopPropagation: () => {} })
+    assert.deepEqual(pins, [['unpin', 'pin-1']], 'the star unpins through the host')
+  })
+
+  it('the star on a plain row pins it - no menu detour', () => {
+    pins.length = 0
+    show({ workspaces: { items: [workspace('w1', 'first', ['session-a'])] }, sessions: { byId: { 'session-a': row('session-a') } } })
+    const fly = showFly('w1', 'first')
+    const star = find(fly, (n) => n.props.className === 'st-star')[0]
+    assert.equal(star.props['aria-label'], 'menu.pin')
+    star.props.onClick({ stopPropagation: () => {} })
+    assert.deepEqual(pins, [['flystar', 'session-a']], 'clicking the row star pins the session')
   })
 
   it('the flyout opens the whole nesting and marks busy work; the sidebar row mirrors the status', () => {

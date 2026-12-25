@@ -90,6 +90,7 @@ window.__ModuleLoader__.load({
       'dialog.ok': 'Done',
       'state.openClassic': 'Add one in the Classic list',
       'side.title': 'Workspaces',
+      'pinned.heading': 'Pinned sessions',
       'now.heading': 'Happening now',
       'side.filter': 'Filter sessions',
       'side.classic': 'Classic list (the shipped look)',
@@ -185,6 +186,7 @@ window.__ModuleLoader__.load({
       'dialog.ok': 'Fertig',
       'state.openClassic': 'In der klassischen Liste hinzufügen',
       'side.title': 'Workspaces',
+      'pinned.heading': 'Angeheftete Sitzungen',
       'now.heading': 'Jetzt aktiv',
       'side.filter': 'Sitzungen filtern',
       'side.classic': 'Klassische Liste (die Original-Ansicht)',
@@ -280,6 +282,7 @@ window.__ModuleLoader__.load({
       'dialog.ok': '完成',
       'state.openClassic': '在经典列表中添加',
       'side.title': '工作区',
+      'pinned.heading': '已置顶会话',
       'now.heading': '当前进行中',
       'side.filter': '筛选会话',
       'side.classic': '经典列表（原版外观）',
@@ -390,6 +393,9 @@ window.__ModuleLoader__.load({
 .st-row[data-selected="true"]{background:var(--dsw-alias-interactive-bg-hover)}
 .st-time{flex:none;font-size:11px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}
 .st-wstag{flex:0 1 auto;max-width:84px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;line-height:15px;color:var(--dsw-alias-label-tertiary)}
+.st-star{flex:none;border:none;background:transparent;padding:0 2px;font:inherit;font-size:12px;line-height:16px;color:var(--dsw-alias-label-tertiary);cursor:pointer;opacity:0}
+.st-row:hover .st-star,.st-row:focus-within .st-star{opacity:1}
+.st-star[data-pinned="true"]{opacity:1;color:#e8b339}
 .st-morebtn{margin:2px 0 2px 24px;padding:3px 8px;border:none;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:12px;text-align:left;cursor:pointer}
 .st-morebtn:hover,.st-morebtn:focus-visible{outline:none;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}
 .st-notice{margin:2px 4px 6px;padding:5px 8px;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-state-error-primary);font-size:12px;line-height:17px}
@@ -547,6 +553,28 @@ window.__ModuleLoader__.load({
         })
       }
       return result
+    }
+
+    /**
+     * The starred ones, flattened like the happening-now rows and tagged with their workspace —
+     * the host's own pinned list, newest activity first. Archived rows keep their star where it
+     * was set (inside the archive group) and do not join the list.
+     */
+    function buildPinned(tree) {
+      const hits = []
+      const seen = new Set()
+      const walk = (nodes, wsTitle) => {
+        for (const node of nodes) {
+          if (node.pinned && !node.archived && !seen.has(node.id)) {
+            seen.add(node.id)
+            hits.push({ ...node, children: [], descendants: 0, wsTitle })
+          }
+          walk(node.children, wsTitle)
+        }
+      }
+      for (const ws of tree) { walk(ws.top, ws.title); walk(ws.archived, ws.title) }
+      hits.sort((a, b) => b.activeAt - a.activeAt)
+      return hits
     }
 
     /**
@@ -1622,7 +1650,21 @@ window.__ModuleLoader__.load({
               ? h('span', { className: 'st-dot st-dot-done', role: 'img', 'aria-label': t('row.done'), title: t('row.done') })
               : h('span', { className: 'st-dot' }),
           h('span', { className: 'st-rowname', title: node.title }, node.title),
-          node.pinned ? h('span', { className: 'st-pin', title: t('row.pinned') }, '★') : null,
+          node.top && !node.archived && ctx.pin
+            ? h(
+              'button',
+              {
+                type: 'button',
+                className: 'st-star',
+                'data-pinned': node.pinned ? 'true' : 'false',
+                'aria-pressed': node.pinned ? 'true' : 'false',
+                title: node.pinned ? t('menu.unpin') : t('menu.pin'),
+                'aria-label': node.pinned ? t('menu.unpin') : t('menu.pin'),
+                onClick: (event) => { event.stopPropagation(); ctx.pin(node) },
+              },
+              '★',
+            )
+            : node.pinned ? h('span', { className: 'st-pin', title: t('row.pinned') }, '★') : null,
           node.descendants > 0
             ? h('span', { className: 'st-badge', title: t('row.sub', { count: node.descendants }) }, node.descendants)
             : null,
@@ -1682,7 +1724,21 @@ window.__ModuleLoader__.load({
             : h('span', { className: 'st-dot' }),
         h('span', { className: 'st-rowname', title: node.title }, node.title),
         h('span', { className: 'st-wstag', title: node.wsTitle }, node.wsTitle),
-        node.pinned ? h('span', { className: 'st-pin', title: t('row.pinned') }, '★') : null,
+        node.top && !node.archived && ctx.pin
+          ? h(
+            'button',
+            {
+              type: 'button',
+              className: 'st-star',
+              'data-pinned': node.pinned ? 'true' : 'false',
+              'aria-pressed': node.pinned ? 'true' : 'false',
+              title: node.pinned ? t('menu.unpin') : t('menu.pin'),
+              'aria-label': node.pinned ? t('menu.unpin') : t('menu.pin'),
+              onClick: (event) => { event.stopPropagation(); ctx.pin(node) },
+            },
+            '★',
+          )
+          : node.pinned ? h('span', { className: 'st-pin', title: t('row.pinned') }, '★') : null,
         ctx.time ? h('span', { className: 'st-time', title: t('time.branch') }, ctx.time(node)) : null,
       )
     }
@@ -1756,8 +1812,9 @@ window.__ModuleLoader__.load({
       const rowCtx = useMemo(() => ({
         open: (node) => ctx.open(node.id),
         remove: (node) => controller.request(node.id, node.title),
+        pin: (node) => { (node.pinned ? host.workspaces.unpinSession(node.id) : host.workspaces.pinSession(node.id)).catch(fail) },
         time: (node) => agoLabel(node.activeAt ?? node.updatedAt, now),
-      }), [ctx, now])
+      }), [ctx, now, fail])
 
       const loading = workspaces.phase !== 'ready' || sessions.phase !== 'ready'
       const filtering = filter.trim() !== ''
@@ -2031,8 +2088,9 @@ window.__ModuleLoader__.load({
         allOpen: true,
         open: (node) => host.open(node.id),
         remove: (node) => controller.request(node.id, node.title),
+        pin: (node) => { (node.pinned ? host.workspaces.unpinSession(node.id) : host.workspaces.pinSession(node.id)).catch(fail) },
         time: (node) => agoLabel(node.activeAt ?? node.updatedAt, now),
-      }), [now])
+      }), [now, fail])
 
       const openRowMenu = useCallback(({ node, x, y }) => {
         const items = [
@@ -2111,13 +2169,19 @@ window.__ModuleLoader__.load({
           h('button', { type: 'button', className: 'st-btn', style: { marginTop: 8, marginLeft: 8 }, onClick: () => setSidebarMode('classic') }, t('state.openClassic')),
         )
       } else {
-        // The sidebar lists workspaces — plus whatever asks to be seen RIGHT NOW (working,
-        // finished unseen, or the session open in the main view), flattened out of the trees
-        // and tagged with its workspace. The rest of each workspace lives in the flyout.
-        const active = buildActive(tree)
+        // The sidebar lists workspaces — plus the starred ones, pinned to the sidebar itself,
+        // plus whatever asks to be seen RIGHT NOW (working, finished unseen, or the session open
+        // in the main view), flattened out of the trees and tagged with its workspace. The rest
+        // of each workspace lives in the flyout.
+        const pinned = buildPinned(tree)
+        const starred = new Set(pinned.map((node) => node.id))
+        const active = buildActive(tree).filter((node) => !starred.has(node.id))
+        const flatRow = (node) => h(NowRow, { key: node.id, node, ctx: rowCtx, menuId: menu && menu.id, onMenu: openRowMenu })
         content = [
+          pinned.length > 0 ? h('div', { key: 'pin', className: 'st-note', style: { marginTop: 4, paddingLeft: 8 } }, t('pinned.heading')) : null,
+          ...pinned.map(flatRow),
           active.length > 0 ? h('div', { key: 'now', className: 'st-note', style: { marginTop: 4, paddingLeft: 8 } }, t('now.heading')) : null,
-          ...active.map((node) => h(NowRow, { key: node.id, node, ctx: rowCtx, menuId: menu && menu.id, onMenu: openRowMenu })),
+          ...active.map(flatRow),
           ...tree.map((ws) => h(
           'div',
           { key: ws.id, className: 'st-ws', role: 'none' },
@@ -2340,7 +2404,7 @@ window.__ModuleLoader__.load({
         })
       },
       /** Test hook: the pure pieces — tree builder, move candidates, briefing text, workspace lookup, done tracking — and the string tables. */
-      __test: { buildTree, buildActive, moveCandidates, buildBriefing, workspaceIdFor, doneStore, forkMessage, linkStore, flashStore, workspacer, modeStore, shippedMenuItems: { SubSessionMenuItem, SubSessionSummaryMenuItem, MoveUnderMenuItem, DetachMenuItem, ToTreeMenuItem, FlashToast }, WorkspaceDialog, WorkspaceFlyout, dictionaries: { en, de, zh }, SidebarBrowser, host },
+      __test: { buildTree, buildActive, buildPinned, moveCandidates, buildBriefing, workspaceIdFor, doneStore, forkMessage, linkStore, flashStore, workspacer, modeStore, shippedMenuItems: { SubSessionMenuItem, SubSessionSummaryMenuItem, MoveUnderMenuItem, DetachMenuItem, ToTreeMenuItem, FlashToast }, WorkspaceDialog, WorkspaceFlyout, dictionaries: { en, de, zh }, SidebarBrowser, host },
     }
   },
 })
