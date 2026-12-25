@@ -298,6 +298,50 @@ describe('done marks (an answer finished while you were away)', () => {
   })
 })
 
+describe('workspace rows (status for the whole folder)', () => {
+  it('reports work running somewhere inside, branches included', () => {
+    const data = world()
+    data.sessions.byId['kid-1'].running = true
+    const tree = buildTree(data)
+    assert.equal(tree[0].running, true, 'a working sub-agent shows on its workspace row')
+    assert.equal(tree[1].running, false, 'the quiet workspace says nothing')
+  })
+
+  it('counts finished answers, nesting included', () => {
+    const tree = buildTree({ ...world(), done: ['session-b', 'kid-1'] })
+    assert.equal(tree[0].doneCount, 2, 'a root and a sub-session both finished unseen')
+    assert.equal(tree[1].doneCount, 0)
+  })
+})
+
+describe('flyout order (attention first)', () => {
+  const stage = () => ({
+    workspaces: { items: [ws('w1', 'Alpha', ['s-busy', 's-fresh', 's-done', 's-old'])] },
+    sessions: {
+      byId: {
+        's-busy': row('s-busy', { running: true, updatedAt: 1 }),
+        's-fresh': row('s-fresh', { updatedAt: 100 }),
+        's-done': row('s-done', { updatedAt: 50 }),
+        's-old': row('s-old', { updatedAt: 10 }),
+      },
+    },
+  })
+
+  it('the plain order ignores the marks: newest branch first', () => {
+    assert.deepEqual(buildTree(stage())[0].top.map((n) => n.id), ['s-fresh', 's-done', 's-old', 's-busy'])
+  })
+
+  it('priority puts working first, then a finished answer, then latest', () => {
+    const tree = buildTree({ ...stage(), done: ['s-done'], priority: true })
+    assert.deepEqual(tree[0].top.map((n) => n.id), ['s-busy', 's-done', 's-fresh', 's-old'])
+  })
+
+  it('pinned still leads the flyout', () => {
+    const tree = buildTree({ ...stage(), pinned: ['s-old'], priority: true })
+    assert.equal(tree[0].top[0].id, 's-old')
+  })
+})
+
 describe('fork message', () => {
   it('shows the migration hint when the host refuses an unopened source', () => {
     // The test sandbox's t() echoes the key, which proves WHICH branch answered.

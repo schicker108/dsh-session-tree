@@ -107,8 +107,6 @@ window.__ModuleLoader__.load({
       'ws.action.rename': 'Rename',
       'ws.action.add': 'Add',
       'ws.action.remove': 'Remove',
-      'side.more': 'Show {count} more sessions',
-      'side.less': 'Show fewer',
       'side.newHere': 'New session in this workspace',
       'side.failed': 'The tree could not be shown ({message}).',
       'menu.pin': 'Pin session',
@@ -203,8 +201,6 @@ window.__ModuleLoader__.load({
       'ws.action.rename': 'Umbenennen',
       'ws.action.add': 'Hinzufügen',
       'ws.action.remove': 'Entfernen',
-      'side.more': '{count} weitere Sitzungen anzeigen',
-      'side.less': 'Weniger anzeigen',
       'side.newHere': 'Neue Sitzung in diesem Workspace',
       'side.failed': 'Der Baum konnte nicht angezeigt werden ({message}).',
       'menu.pin': 'Sitzung anheften',
@@ -299,8 +295,6 @@ window.__ModuleLoader__.load({
       'ws.action.rename': '重命名',
       'ws.action.add': '添加',
       'ws.action.remove': '移除',
-      'side.more': '再显示 {count} 个会话',
-      'side.less': '收起',
       'side.newHere': '在此工作区新建会话',
       'side.failed': '无法显示会话树（{message}）。',
       'menu.pin': '置顶会话',
@@ -387,6 +381,9 @@ window.__ModuleLoader__.load({
 .st-wsplus:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
 .st-side .st-row{min-height:28px;gap:5px;padding-top:1px;padding-bottom:1px}
 .st-side .st-rowname{font-size:13px}
+.st-fly{position:fixed;width:312px;z-index:16000;display:flex;flex-direction:column;gap:2px;overflow:hidden;padding:6px;border:.5px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-primary);box-shadow:0 10px 30px rgba(0,0,0,.28)}
+.st-flyhead{display:flex;align-items:center;gap:8px;padding:4px 6px 2px;color:var(--dsw-alias-label-secondary);font-size:13px}
+.st-flybody{overflow-y:auto;max-height:420px;min-width:0}
 .st-row[data-selected="true"]{background:var(--dsw-alias-interactive-bg-hover)}
 .st-time{flex:none;font-size:11px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}
 .st-morebtn{margin:2px 0 2px 24px;padding:3px 8px;border:none;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:12px;text-align:left;cursor:pointer}
@@ -429,7 +426,7 @@ window.__ModuleLoader__.load({
      * With a filter, a session is kept when it matches (then all its sub-sessions stay) or when
      * a descendant matches (then only the matching branch stays).
      */
-    function buildTree({ workspaces, sessions, archived = [], pinned = [], filter = '', links = {}, done = [] }) {
+    function buildTree({ workspaces, sessions, archived = [], pinned = [], filter = '', links = {}, done = [], priority = false }) {
       const doneSet = new Set(done)
       const byId = (sessions && sessions.byId) || {}
       const childrenOf = new Map()
@@ -468,6 +465,9 @@ window.__ModuleLoader__.load({
       const archivedSet = new Set(archived)
       const pinRank = new Map(pinned.map((id, index) => [id, index]))
       const needle = String(filter || '').trim().toLowerCase()
+      /** Any finished answer inside this branch (node itself or deeper). */
+      const hasDone = (node) => node.done === true || node.children.some(hasDone)
+      const countDone = (node) => (node.done ? 1 : 0) + node.children.reduce((sum, child) => sum + countDone(child), 0)
 
       const make = (id, trail, ancestorMatched) => {
         const row = byId[id]
@@ -516,11 +516,15 @@ window.__ModuleLoader__.load({
           const node = make(id, new Set(), false)
           if (node) (node.archived ? archivedNodes : top).push(node)
         }
-        // Pinned keep their places at the head; everything else sorts by its BRANCH timestamp —
-        // the node's own activity or the freshest activity of any session inside it. A message
-        // lands, the store pushes, and the branch moves as one.
+        // Pinned keep their places at the head. Then, in a hover flyout (priority), working
+        // branches first and freshly-finished ones next, so the flyout opens on whatever needs
+        // attention; everywhere else, and for the rest of the flyout, branches sort by their
+        // BRANCH timestamp — the node's own activity or the freshest activity of any session
+        // inside it. A message lands, the store pushes, and the branch moves as one.
+        const rankOf = (node) => (node.anyRunning ? 0 : hasDone(node) ? 1 : 2)
         top.sort((a, b) =>
           (pinRank.has(a.id) ? pinRank.get(a.id) : Infinity) - (pinRank.has(b.id) ? pinRank.get(b.id) : Infinity)
+          || (priority ? rankOf(a) - rankOf(b) : 0)
           || b.activeAt - a.activeAt
           || a.title.localeCompare(b.title))
         archivedNodes.sort((a, b) => b.activeAt - a.activeAt || a.title.localeCompare(b.title))
@@ -532,6 +536,10 @@ window.__ModuleLoader__.load({
           top,
           archived: archivedNodes,
           total: top.length + archivedNodes.length,
+          // Status for the workspace row itself: anything working inside, and answers that
+          // finished while nobody was looking.
+          running: top.concat(archivedNodes).some((node) => node.anyRunning),
+          doneCount: top.concat(archivedNodes).reduce((sum, node) => sum + countDone(node), 0),
         })
       }
       return result
@@ -1530,7 +1538,10 @@ window.__ModuleLoader__.load({
     function TreeRow({ node, depth, ctx, menuId, onMenu }) {
       const uiState = useSyncExternalStore(ui.subscribe, ui.get)
       const hasChildren = node.children.length > 0
-      const open = hasChildren && (node.forceOpen || uiState.openSessions.includes(node.id))
+      // The hover flyout shows the whole tree at once (ctx.allOpen); the sidebar tree and the
+      // page collapse branches through the shared open-sessions list.
+      const allOpen = ctx.allOpen === true
+      const open = hasChildren && (allOpen || node.forceOpen || uiState.openSessions.includes(node.id))
       const toggle = () => ui.toggle('openSessions', node.id)
       const isSub = depth > 0
       const compact = ctx.compact === true
@@ -1568,11 +1579,13 @@ window.__ModuleLoader__.load({
             onContextMenu: (event) => { event.preventDefault(); onMenu({ node, depth, x: event.clientX, y: event.clientY }) },
           },
           hasChildren
-            ? h(
-              'span',
-              { onClick: (event) => { event.stopPropagation(); toggle() }, role: 'button', 'aria-label': open ? t('row.collapse') : t('row.expand') },
-              Chevron(open),
-            )
+            ? allOpen
+              ? h('span', { className: 'st-chev', 'aria-hidden': 'true' }, Chevron(true))
+              : h(
+                'span',
+                { onClick: (event) => { event.stopPropagation(); toggle() }, role: 'button', 'aria-label': open ? t('row.collapse') : t('row.expand') },
+                Chevron(open),
+              )
             : h('span', { className: 'st-chev', 'aria-hidden': 'true' }),
           // Spinner while the session (or, when collapsed, something inside it) is working;
           // a green dot for an answer that finished while you were elsewhere; the plain dot otherwise.
@@ -1785,10 +1798,9 @@ window.__ModuleLoader__.load({
     // ───────────────────────────── the sidebar variant ─────────────────────────────
     /** What the host gives us, filled in by apply(); the sidebar component reads it from here. */
     const host = { workspaces: null, sessions: null, open: () => {}, openWorkspace: () => {} }
-    const SIDEBAR_LIMIT = 7
 
     const iconProps = { width: 15, height: 15, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' }
-    const SearchIcon = () => h('svg', iconProps, h('circle', { cx: 7, cy: 7, r: 4.5 }), h('path', { d: 'M10.5 10.5 14 14' }))
+    const CloseIcon = () => h('svg', iconProps, h('path', { d: 'M4 4l8 8M12 4l-8 8' }))
     const ListIcon = () => h('svg', iconProps, h('path', { d: 'M3 4.5h10M3 8h10M3 11.5h10' }))
     const PlusIcon = () => h('svg', { ...iconProps, width: 13, height: 13 }, h('path', { d: 'M8 3.5v9M3.5 8h9' }))
 
@@ -1840,16 +1852,81 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /**
+     * The hover panel of one workspace: searchable, scrollable, the whole nesting open and
+     * click-through — the workspace's sessions beside the sidebar, working and freshly-finished
+     * ones at the top. Rows are the same TreeRows as everywhere; opening a session closes the
+     * flyout along the way.
+     */
+    function WorkspaceFlyout({ wsId, title, x, y, menuId, ctx, onMenu, onNew, onClose, onEnter, onLeave }) {
+      const workspaces = useStore(host.workspaces.list)
+      const sessions = useStore(host.sessions.list)
+      const links = useSyncExternalStore(linkStore.subscribe, linkStore.get)
+      const doneSet = useSyncExternalStore(doneStore.subscribe, doneStore.get)
+      const [query, setQuery] = useState('')
+      const [archOpen, setArchOpen] = useState(false)
+      const one = { ...workspaces, items: ((workspaces && workspaces.items) || []).filter((ws) => ws.workspaceId === wsId) }
+      const tree = buildTree({ workspaces: one, sessions, archived: workspaces.archivedSessionIds, pinned: workspaces.pinnedSessionIds, filter: query, links, done: [...doneSet], priority: true })
+      const ws = tree.length > 0 ? tree[0] : null
+      // Opening a session leaves the flyout; everything else keeps it in place.
+      const flyCtx = { ...ctx, open: (node) => { onClose(); ctx.open(node) } }
+      const row = (node) => h(TreeRow, { key: node.id, node, depth: 0, ctx: flyCtx, menuId, onMenu })
+      const body = ws === null
+        ? h('div', { className: 'st-note' }, query.trim() !== '' ? t('state.noMatches') : t('state.noSessions'))
+        : [
+          ws.top.length === 0 && ws.archived.length === 0 ? h('div', { key: 'none', className: 'st-note' }, t('state.noSessions')) : ws.top.map(row),
+          ws.archived.length > 0
+            ? h('button', { key: 'arch', type: 'button', className: 'st-archhead', 'aria-expanded': archOpen, onClick: () => setArchOpen(!archOpen) }, Chevron(archOpen), t('archived.heading', { count: ws.archived.length }))
+            : null,
+          archOpen ? ws.archived.map(row) : null,
+        ]
+      return h(
+        'div',
+        {
+          className: 'st-side st-fly',
+          role: 'dialog',
+          'aria-label': title,
+          style: { left: x, top: y },
+          onMouseEnter: onEnter,
+          onMouseLeave: onLeave,
+          onKeyDown: (event) => { if (event.key === 'Escape') { event.stopPropagation(); onClose() } },
+        },
+        h(
+          'div',
+          { className: 'st-flyhead' },
+          h('span', { className: 'st-wsname' }, title),
+          h('span', { className: 'st-count' }, ws === null ? 0 : ws.total),
+          h('button', { type: 'button', className: 'st-hbtn', title: t('side.newHere'), 'aria-label': t('side.newHere'), onClick: onNew }, PlusIcon()),
+          h('button', { type: 'button', className: 'st-hbtn', title: t('dialog.close'), 'aria-label': t('dialog.close'), onClick: onClose }, CloseIcon()),
+        ),
+        h('input', {
+          className: 'st-search',
+          type: 'search',
+          autoFocus: true,
+          value: query,
+          placeholder: t('side.filter'),
+          'aria-label': t('side.filter'),
+          onChange: (event) => setQuery(event.target.value),
+          onKeyDown: (event) => { if (event.key === 'Escape' && query !== '') { event.stopPropagation(); setQuery('') } },
+        }),
+        h('div', { className: 'st-flybody', role: 'tree', 'aria-label': title }, body),
+      )
+    }
+
     function SidebarBrowser({ wide, expandSidebar }) {
       const workspaces = useStore(host.workspaces.list)
       const sessions = useStore(host.sessions.list)
-      const uiState = useSyncExternalStore(ui.subscribe, ui.get)
       const links = useSyncExternalStore(linkStore.subscribe, linkStore.get)
       const now = useNow(60000)
-      const [filter, setFilter] = useState('')
-      const [showFilter, setShowFilter] = useState(false)
       const [menu, setMenu] = useState(null)
-      const [showAll, setShowAll] = useState({})
+      // The hover flyout: { id, x, y, sticky } of the workspace currently shown, or null.
+      const [fly, setFly] = useState(null)
+      const hoverT = useRef(null)
+      const closeT = useRef(null)
+      useEffect(() => () => {
+        if (hoverT.current !== null) clearTimeout(hoverT.current)
+        if (closeT.current !== null) clearTimeout(closeT.current)
+      }, [])
       const [notice, setNotice] = useState(null)
       const [stopArchive, setStopArchive] = useState(null)
       const closeMenu = useCallback(() => setMenu(null), [])
@@ -1863,8 +1940,8 @@ window.__ModuleLoader__.load({
       const doneSet = useSyncExternalStore(doneStore.subscribe, doneStore.get)
       useEffect(() => { doneStore.sync(sessions) }, [sessions])
       const tree = useMemo(
-        () => buildTree({ workspaces, sessions, archived: workspaces.archivedSessionIds, pinned: workspaces.pinnedSessionIds, filter, links, done: [...doneSet] }),
-        [workspaces, sessions, filter, links, doneSet],
+        () => buildTree({ workspaces, sessions, archived: workspaces.archivedSessionIds, pinned: workspaces.pinnedSessionIds, links, done: [...doneSet] }),
+        [workspaces, sessions, links, doneSet],
       )
 
       const archive = useCallback(async (node) => {
@@ -1883,6 +1960,8 @@ window.__ModuleLoader__.load({
 
       const rowCtx = useMemo(() => ({
         compact: true,
+        // The flyout shows the whole nesting at once — nothing to collapse inside it.
+        allOpen: true,
         open: (node) => host.open(node.id),
         remove: (node) => controller.request(node.id, node.title),
         time: (node) => agoLabel(node.activeAt ?? node.updatedAt, now),
@@ -1922,6 +2001,28 @@ window.__ModuleLoader__.load({
         setMenu({ id: node.id, x, y, items })
       }, [archive, fail, sessions, links, workspaces])
 
+      // The hover flyout: opens beside the workspace row after a breath, stays while the pointer
+      // travels into it, pins open on click, and keeps its place while a row menu is up.
+      const openFly = useCallback((id, anchor, sticky) => {
+        const box = anchor.getBoundingClientRect()
+        const vw = window.innerWidth || 1280
+        const vh = window.innerHeight || 800
+        const x = box.right + 6 + 316 > vw ? Math.max(8, box.left - 320) : box.right + 6
+        const y = Math.max(8, Math.min(box.top - 6, vh - 480))
+        setFly({ id, x, y, sticky })
+      }, [])
+      const closeFly = useCallback(() => setFly(null), [])
+      const hoverIn = useCallback((id, anchor) => {
+        if (closeT.current !== null) { clearTimeout(closeT.current); closeT.current = null }
+        if (hoverT.current !== null) clearTimeout(hoverT.current)
+        hoverT.current = setTimeout(() => { hoverT.current = null; openFly(id, anchor, false) }, 120)
+      }, [openFly])
+      const hoverOut = useCallback(() => {
+        if (menu !== null) return // the row menu opens from the flyout — do not drop it
+        if (closeT.current !== null) clearTimeout(closeT.current)
+        closeT.current = setTimeout(() => { closeT.current = null; setFly((f) => (f && f.sticky ? f : null)) }, 250)
+      }, [menu])
+
       if (!wide) {
         return h(
           'div',
@@ -1930,11 +2031,9 @@ window.__ModuleLoader__.load({
         )
       }
 
-      const filtering = filter.trim() !== ''
       const loading = workspaces.phase !== 'ready' || sessions.phase !== 'ready'
       let content
       if (loading && tree.length === 0) content = h('div', { className: 'st-note', role: 'status' }, t('state.loading'))
-      else if (tree.length === 0 && filtering) content = h('div', { className: 'st-note' }, t('state.noMatches'))
       else if (tree.length === 0) {
         // A brand-new DSH: the tree adds its own first workspace, folder path in — classic stays as the alternative.
         content = h(
@@ -1945,108 +2044,87 @@ window.__ModuleLoader__.load({
           h('button', { type: 'button', className: 'st-btn', style: { marginTop: 8, marginLeft: 8 }, onClick: () => setSidebarMode('classic') }, t('state.openClassic')),
         )
       } else {
-        content = tree.map((ws) => {
-          const open = filtering || !uiState.closedWorkspaces.includes(ws.id)
-          const archivedOpen = filtering || uiState.openArchived.includes(ws.id)
-          const all = filtering || showAll[ws.id] === true
-          const visible = all ? ws.top : ws.top.slice(0, SIDEBAR_LIMIT)
-          const hidden = ws.top.length - visible.length
-          const row = (node) => h(TreeRow, { key: node.id, node, depth: 0, ctx: rowCtx, menuId: menu && menu.id, onMenu: openRowMenu })
-          return h(
-            'div',
-            { key: ws.id, className: 'st-ws', role: 'none' },
-            h(
-              'button',
-              {
-                type: 'button',
-                className: 'st-wshead',
-                'aria-expanded': open,
-                title: ws.path,
-                onClick: () => ui.toggle('closedWorkspaces', ws.id),
-                onContextMenu: (event) => {
-                  event.preventDefault()
-                  setMenu({
-                    id: `ws:${ws.id}`,
-                    x: event.clientX,
-                    y: event.clientY,
-                    items: [
-                      { label: t('menu.newSession'), run: () => newHere(ws.id) },
-                      { label: t('menu.ws.rename'), run: () => workspacer.openRename(ws.id, ws.title) },
-                      { label: t('menu.ws.remove'), danger: true, run: () => workspacer.openDelete(ws.id, ws.title) },
-                      { label: t('menu.copyPath'), run: () => copyText(ws.path) },
-                    ],
-                  })
-                },
-              },
-              Chevron(open),
-              h('span', { className: 'st-wsname' }, ws.title),
-              h(
-                'span',
-                { className: 'st-wsplus', role: 'button', title: t('side.newHere'), 'aria-label': t('side.newHere'), onClick: (event) => { event.stopPropagation(); newHere(ws.id) } },
-                PlusIcon(),
-              ),
-              h('span', { className: 'st-count' }, ws.total),
-            ),
-            open
-              ? [
-                ws.top.length === 0 && ws.archived.length === 0 ? h('div', { key: 'none', className: 'st-note' }, t('state.noSessions')) : visible.map(row),
-                hidden > 0
-                  ? h('button', { key: 'more', type: 'button', className: 'st-morebtn', onClick: () => setShowAll({ ...showAll, [ws.id]: true }) }, t('side.more', { count: hidden }))
-                  : null,
-                !filtering && showAll[ws.id] === true && ws.top.length > SIDEBAR_LIMIT
-                  ? h('button', { key: 'less', type: 'button', className: 'st-morebtn', onClick: () => setShowAll({ ...showAll, [ws.id]: false }) }, t('side.less'))
-                  : null,
-                ws.archived.length > 0
-                  ? h(
-                    'button',
-                    { key: 'arch', type: 'button', className: 'st-archhead', 'aria-expanded': archivedOpen, onClick: () => ui.toggle('openArchived', ws.id) },
-                    Chevron(archivedOpen),
-                    t('archived.heading', { count: ws.archived.length }),
-                  )
-                  : null,
-                archivedOpen ? ws.archived.map(row) : null,
-              ]
-              : null,
-          )
-        })
-      }
-
-      return h(
-        'div',
-        { className: 'st-side' },
-        h(
+        // The sidebar itself lists workspaces only; each one's sessions live in the flyout that
+        // hovers beside the row — scrollable, searchable, and the whole nesting click-through.
+        content = tree.map((ws) => h(
           'div',
-          { className: 'st-sidehead' },
-          h('span', { className: 'st-sidetitle' }, t('side.title')),
+          { key: ws.id, className: 'st-ws', role: 'none' },
           h(
             'button',
             {
               type: 'button',
-              className: 'st-hbtn',
-              title: t('side.filter'),
-              'aria-label': t('side.filter'),
-              'aria-pressed': showFilter,
-              onClick: () => { if (showFilter) setFilter(''); setShowFilter(!showFilter) },
+              className: 'st-wshead',
+              'aria-expanded': fly !== null && fly.id === ws.id ? 'true' : 'false',
+              title: ws.path,
+              onClick: (event) => {
+                if (fly !== null && fly.id === ws.id && fly.sticky) closeFly()
+                else openFly(ws.id, event.currentTarget, true)
+              },
+              onPointerEnter: (event) => hoverIn(ws.id, event.currentTarget),
+              onPointerLeave: () => hoverOut(),
+              onContextMenu: (event) => {
+                event.preventDefault()
+                setMenu({
+                  id: `ws:${ws.id}`,
+                  x: event.clientX,
+                  y: event.clientY,
+                  items: [
+                    { label: t('menu.newSession'), run: () => newHere(ws.id) },
+                    { label: t('menu.ws.rename'), run: () => workspacer.openRename(ws.id, ws.title) },
+                    { label: t('menu.ws.remove'), danger: true, run: () => workspacer.openDelete(ws.id, ws.title) },
+                    { label: t('menu.copyPath'), run: () => copyText(ws.path) },
+                  ],
+                })
+              },
             },
-            SearchIcon(),
+            // What needs attention inside, visible without opening anything: working beats a
+            // finished answer, and both beat nothing.
+            ws.running
+              ? h('span', { className: 'st-spin', role: 'img', 'aria-label': t('row.running'), title: t('row.running') })
+              : ws.doneCount > 0
+                ? h('span', { className: 'st-dot st-dot-done', role: 'img', 'aria-label': t('row.done'), title: t('row.done') })
+                : null,
+            h('span', { className: 'st-wsname' }, ws.title),
+            h(
+              'span',
+              { className: 'st-wsplus', role: 'button', title: t('side.newHere'), 'aria-label': t('side.newHere'), onClick: (event) => { event.stopPropagation(); newHere(ws.id) } },
+              PlusIcon(),
+            ),
+            h('span', { className: 'st-count' }, ws.total),
           ),
+        ))
+      }
+
+      const flyWs = fly === null ? null : tree.find((w) => w.id === fly.id) || null
+
+      return h(
+        'div',
+        { className: 'st-side', onKeyDown: (event) => { if (event.key === 'Escape' && fly !== null) closeFly() } },
+        h(
+          'div',
+          { className: 'st-sidehead' },
+          h('span', { className: 'st-sidetitle' }, t('side.title')),
           h('button', { type: 'button', className: 'st-hbtn', title: t('side.addWorkspace'), 'aria-label': t('side.addWorkspace'), onClick: () => workspacer.openAdd() }, PlusIcon()),
           h('button', { type: 'button', className: 'st-hbtn', title: t('side.classic'), 'aria-label': t('side.classic'), onClick: () => setSidebarMode('classic') }, ListIcon()),
         ),
         notice !== null ? h('div', { className: 'st-notice', role: 'alert' }, notice) : null,
-        showFilter
-          ? h('input', {
-            className: 'st-search',
-            type: 'search',
-            autoFocus: true,
-            value: filter,
-            placeholder: t('side.filter'),
-            'aria-label': t('side.filter'),
-            onChange: (event) => setFilter(event.target.value),
-            onKeyDown: (event) => { if (event.key === 'Escape') { setFilter(''); setShowFilter(false) } },
+        h('div', { role: 'tree', 'aria-label': t('side.title') }, content),
+        flyWs !== null
+          ? h(WorkspaceFlyout, {
+            key: flyWs.id,
+            wsId: flyWs.id,
+            title: flyWs.title,
+            x: fly.x,
+            y: fly.y,
+            menuId: menu && menu.id,
+            ctx: rowCtx,
+            onMenu: openRowMenu,
+            onNew: () => { closeFly(); newHere(flyWs.id) },
+            onClose: closeFly,
+            onEnter: () => { if (closeT.current !== null) { clearTimeout(closeT.current); closeT.current = null } },
+            onLeave: hoverOut,
           })
           : null,
-        h('div', { role: 'tree', 'aria-label': t('side.title') }, content),
         menu ? h(ContextMenu, { menu, onClose: closeMenu }) : null,
         stopArchive !== null
           ? h(StopArchiveDialog, {
@@ -2189,7 +2267,7 @@ window.__ModuleLoader__.load({
         })
       },
       /** Test hook: the pure pieces — tree builder, move candidates, briefing text, workspace lookup, done tracking — and the string tables. */
-      __test: { buildTree, moveCandidates, buildBriefing, workspaceIdFor, doneStore, forkMessage, linkStore, flashStore, workspacer, modeStore, shippedMenuItems: { SubSessionMenuItem, SubSessionSummaryMenuItem, MoveUnderMenuItem, DetachMenuItem, ToTreeMenuItem, FlashToast }, WorkspaceDialog, dictionaries: { en, de, zh }, SidebarBrowser, host },
+      __test: { buildTree, moveCandidates, buildBriefing, workspaceIdFor, doneStore, forkMessage, linkStore, flashStore, workspacer, modeStore, shippedMenuItems: { SubSessionMenuItem, SubSessionSummaryMenuItem, MoveUnderMenuItem, DetachMenuItem, ToTreeMenuItem, FlashToast }, WorkspaceDialog, WorkspaceFlyout, dictionaries: { en, de, zh }, SidebarBrowser, host },
     }
   },
 })

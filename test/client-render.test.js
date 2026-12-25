@@ -51,6 +51,8 @@ let linkStore
 let workspacer
 let modeStore
 let WorkspaceDialog
+let WorkspaceFlyout
+let doneStore
 
 before(async () => {
   const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
@@ -76,6 +78,8 @@ before(async () => {
   workspacer = mod.__test.workspacer
   modeStore = mod.__test.modeStore
   WorkspaceDialog = mod.__test.WorkspaceDialog
+  WorkspaceFlyout = mod.__test.WorkspaceFlyout
+  doneStore = mod.__test.doneStore
 })
 
 const show = ({ workspaces, sessions, wide = true }) => {
@@ -83,6 +87,13 @@ const show = ({ workspaces, sessions, wide = true }) => {
   host.sessions = { list: store({ ids: Object.keys(sessions.byId ?? {}), byId: sessions.byId ?? {}, phase: sessions.phase ?? 'ready', projectionsBySession: {} }) }
   return render(SidebarBrowser({ wide, expandSidebar: () => {} }))
 }
+
+/** The flyout reads the same host state show() just seeded; call show() first. */
+const flyCtx = { compact: true, allOpen: true, open: () => {}, remove: () => {}, time: () => 'now' }
+const showFly = (wsId, title, extra = {}) => render(WorkspaceFlyout({
+  wsId, title, x: 0, y: 0, menuId: null, ctx: flyCtx,
+  onMenu: () => {}, onNew: () => {}, onClose: () => {}, onEnter: () => {}, onLeave: () => {}, ...extra,
+}))
 
 describe('the sidebar on a brand-new DSH', () => {
   it('with no workspace yet: says so and offers the Classic list, where a workspace is added', () => {
@@ -100,25 +111,28 @@ describe('the sidebar on a brand-new DSH', () => {
     assert.doesNotMatch(text(out), /state\.noWorkspaces/)
   })
 
-  it('a workspace with no session yet shows its header and an empty note', () => {
+  it('a workspace with no session yet shows its row; the empty note waits in the flyout', () => {
     const out = show({ workspaces: { items: [workspace('w1', 'first', [])] }, sessions: { byId: {} } })
     assert.equal(find(out, (n) => n.props.className === 'st-wshead').length, 1)
-    assert.match(text(out), /state\.noSessions/)
+    assert.match(text(showFly('w1', 'first')), /state\.noSessions/)
   })
 
-  it('the first session shows up under its workspace, and a workspace added later appears with no code change', () => {
+  it('the sidebar lists workspaces only - the sessions live in the hover flyout', () => {
     const one = show({ workspaces: { items: [workspace('w1', 'first', ['session-a'])] }, sessions: { byId: { 'session-a': row('session-a') } } })
-    assert.equal(find(one, (n) => n.props.className === 'st-row').length, 1)
+    assert.equal(find(one, (n) => n.props.className === 'st-row').length, 0, 'no session rows in the sidebar itself')
+    assert.equal(find(one, (n) => n.props.className === 'st-wshead').length, 1)
+    const fly = showFly('w1', 'first')
+    assert.equal(find(fly, (n) => n.props.className === 'st-row').length, 1, 'one row in the flyout')
     const two = show({
       workspaces: { items: [workspace('w1', 'first', ['session-a']), workspace('w2', 'second', ['session-b'])] },
       sessions: { byId: { 'session-a': row('session-a'), 'session-b': row('session-b') } },
     })
     assert.equal(find(two, (n) => n.props.className === 'st-wshead').length, 2)
-    assert.equal(find(two, (n) => n.props.className === 'st-row').length, 2)
+    assert.equal(find(showFly('w2', 'second'), (n) => n.props.className === 'st-row').length, 1, 'a workspace added later appears with no code change')
   })
 
-  it('nests a sub-session under its parent and busy work shows a spinner, idle work the plain dot', () => {
-    const out = show({
+  it('the flyout opens the whole nesting and marks busy work; the sidebar row mirrors the status', () => {
+    show({
       workspaces: { items: [workspace('w1', 'first', ['session-a', 'session-b'])] },
       sessions: {
         byId: {
@@ -128,16 +142,19 @@ describe('the sidebar on a brand-new DSH', () => {
         },
       },
     })
-    const rows = find(out, (n) => n.props.className === 'st-row')
-    assert.equal(rows.length, 2, 'the collapsed sub-session is not rendered as its own row')
+    const fly = showFly('w1', 'first')
+    const rows = find(fly, (n) => n.props.className === 'st-row')
+    assert.equal(rows.length, 3, 'the nesting is open: parent, child and sub-agent all clickable')
     const spinner = (r) => find(r, (n) => n.props.className === 'st-spin').length
-    const dot = (r) => find(r, (n) => n.props.className === 'st-dot').length
     assert.equal(spinner(rows[0]), 1, 'session-a is working')
-    assert.equal(spinner(rows[1]), 1, 'session-b is collapsed and something inside it is working')
-    assert.equal(dot(rows[0]) + dot(rows[1]), 0)
-    const done = show({ workspaces: { items: [workspace('w1', 'first', ['session-a'])] }, sessions: { byId: { 'session-a': row('session-a') } } })
-    assert.equal(find(done, (n) => n.props.className === 'st-spin').length, 0)
-    assert.equal(find(done, (n) => n.props.className === 'st-dot').length, 1, 'plain dot once the work is over')
+    assert.equal(spinner(rows[2]), 1, 'the working sub-agent shows it on its own row')
+    assert.equal(spinner(rows[1]), 0, 'session-b itself is idle')
+    // The sidebar row for the same workspace shows the status without opening anything.
+    const head = find(find(show({
+      workspaces: { items: [workspace('w1', 'first', ['session-a'])] },
+      sessions: { byId: { 'session-a': row('session-a', { running: true }) } },
+    }), (n) => n.props.className === 'st-wshead')[0], (n) => n.props.className === 'st-spin')
+    assert.equal(head.length, 1, 'spinner on the workspace row while work runs inside')
   })
 
   it('in the collapsed (rail) sidebar it renders one expand icon and nothing else', () => {
@@ -277,5 +294,31 @@ describe('the tree manages workspaces too', () => {
     assert.equal(find(out, (n) => n.tag === 'input').length, 1)
     workspacer.close()
     assert.equal(render(WorkspaceDialog()), null)
+  })
+})
+
+/** Last, because the done-store remembers the running→idle edge in the shared sandbox storage. */
+describe('the hover flyout', () => {
+  it('opens a session and steps out of the way, and carries a search field', () => {
+    show({ workspaces: { items: [workspace('w1', 'first', ['session-a'])] }, sessions: { byId: { 'session-a': row('session-a') } } })
+    let closed = 0
+    const fly = showFly('w1', 'first', { onClose: () => { closed += 1 } })
+    assert.equal(fly.tag, 'div')
+    assert.equal(find(fly, (n) => n.props.className === 'st-side st-fly').length, 1, 'the fixed flyout panel')
+    assert.equal(find(fly, (n) => n.tag === 'input').length, 1, 'searchable')
+    const rows = find(fly, (n) => n.props.className === 'st-row')
+    rows[0].props.onClick()
+    assert.equal(closed, 1, 'clicking through closes the flyout')
+  })
+
+  it('the workspace row turns to a green dot when the answer finished while nobody watched', () => {
+    const sessions = (running) => ({ ids: ['session-a'], byId: { 'session-a': row('session-a', { running }) } })
+    doneStore.sync(sessions(true)) // the answer starts
+    doneStore.sync(sessions(false)) // and finishes unseen
+    const out = show({ workspaces: { items: [workspace('w1', 'first', ['session-a'])] }, sessions: { byId: { 'session-a': row('session-a') } } })
+    const head = find(out, (n) => n.props.className === 'st-wshead')[0]
+    const dots = find(head, (n) => typeof n.props.className === 'string' && n.props.className.includes('st-dot-done'))
+    assert.equal(dots.length, 1, 'finished work reported on the workspace row')
+    assert.equal(find(head, (n) => n.props.className === 'st-spin').length, 0)
   })
 })
