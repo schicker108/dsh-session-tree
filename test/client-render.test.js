@@ -195,12 +195,20 @@ describe('the sidebar on a brand-new DSH', () => {
       sessions: { byId: { 'wait-1': row('wait-1'), 'wait-2': row('wait-2', { running: true }) } },
       waiting: { 'wait-1': 'approval', 'wait-2': 'question' },
     })
+    const cls = (c) => (c && c.props ? c.props.className : '')
     const waits = find(out, (n) => n.props.className === 'st-wait')
     assert.equal(waits.length, 3, 'two flat rows plus the workspace row')
     assert.deepEqual(waits.map((n) => n.props.title), ['row.waitApproval', 'row.waitQuestion', 'row.waiting'])
-    assert.deepEqual(waits.map((n) => n.props.children[0]), ['!', '!', '!'], 'every marker spells a blinking !')
-    assert.ok(waits.every((n) => n.props.children[1].props.className === 'st-wait-arrow'), 'with an arrowhead pointing at the row')
-    assert.equal(find(out, (n) => n.props.className === 'st-spin').length, 0, 'needing you outranks working')
+    assert.deepEqual(waits.map((n) => n.props.children[1]), ['!', '!', '!'], 'every marker spells a big !')
+    assert.ok(waits.every((n) => n.props.children[0].props.className === 'st-wait-arrow'), 'led by an arrowhead pointing back at the name')
+    assert.equal(find(out, (n) => n.props.className === 'st-spin').length, 2, 'the running session and its folder still spin on the left while the shout rides on the right')
+    const rows = find(out, (n) => (n.props.children || []).some((c) => cls(c) === 'st-wait'))
+    assert.equal(rows.length, 3)
+    for (const r of rows) {
+      const kids = r.props.children
+      const name = kids.findIndex((c) => cls(c) === 'st-rowname' || cls(c) === 'st-wsname')
+      assert.ok(kids.findIndex((c) => cls(c) === 'st-wait') > name, 'the marker sits right of the name it points at')
+    }
     const fly = showFly('w1', 'first')
     assert.equal(find(fly, (n) => n.props.className === 'st-wait').length, 2, 'glowing rows in the flyout too')
   })

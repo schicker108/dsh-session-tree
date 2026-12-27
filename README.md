@@ -41,8 +41,9 @@ as a page, with a button to put it back in the sidebar.
   workspace at once, tagged and clickable — important things stay one click away for good. It is the host's own
   pin: the classic list floats them too, and unpinning (star again) removes the row.
 - **Needs you — a blinking “!”. ** When a session waits on *you* (an approval to decide, a question the agent
-  asked, a plan to okay), its row stops quietly spinning and gets a **pulsing amber “!” badge with an arrowhead
-  pointing at the session**, with a tooltip naming what blocks.
+  asked, a plan to okay), its row stops quietly spinning and a **big amber “!” badge pops out of the chat-window
+  side, stabs at the session name with its left-pointing arrowhead and slides back — on a loop**, with a tooltip
+  naming what blocks.
   The flat sidebar rows, the flyouts, the page tree — and the workspace rows themselves, so even a closed folder
   glows when something inside is stuck on you. This is the client's own live session-status source (the same one
   the stock UI reads: approval / question / plan-review), wired in once and self-clearing the moment you answer.
