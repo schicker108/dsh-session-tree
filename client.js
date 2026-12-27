@@ -63,6 +63,10 @@ window.__ModuleLoader__.load({
       'move.pending': 'Moving…',
       'time.branch': 'Newest activity in this branch',
       'row.done': 'Answer finished — not opened yet',
+      'row.waiting': 'Waiting for you',
+      'row.waitApproval': 'Waiting for your approval',
+      'row.waitQuestion': 'The agent is asking you something',
+      'row.waitPlan': 'Waiting for your okay on the plan',
       'menu.fork': 'Fork session',
       'error.forkRequiresOpen': 'Open the original session to complete migration before creating a branch.',
       'menu.subsessionSummary': 'Add sub-session with a summary…',
@@ -159,6 +163,10 @@ window.__ModuleLoader__.load({
       'move.pending': 'Verschieben…',
       'time.branch': 'Neueste Aktivität in diesem Zweig',
       'row.done': 'Antwort fertig — noch nicht geöffnet',
+      'row.waiting': 'Wartet auf dich',
+      'row.waitApproval': 'Wartet auf deine Freigabe',
+      'row.waitQuestion': 'Der Agent stellt dir eine Frage',
+      'row.waitPlan': 'Wartet auf deine Freigabe des Plans',
       'menu.fork': 'Sitzung abzweigen',
       'error.forkRequiresOpen': 'Öffnen Sie die ursprüngliche Sitzung, um die Migration abzuschließen, bevor Sie einen Zweig erstellen.',
       'menu.subsessionSummary': 'Untersitzung mit Zusammenfassung hinzufügen…',
@@ -255,6 +263,10 @@ window.__ModuleLoader__.load({
       'move.pending': '移动中…',
       'time.branch': '此分支中最近的活动',
       'row.done': '回答已完成 — 尚未打开',
+      'row.waiting': '等待你的处理',
+      'row.waitApproval': '等待你的批准',
+      'row.waitQuestion': '智能体在等你回答',
+      'row.waitPlan': '等待你确认计划',
       'menu.fork': '分叉会话',
       'error.forkRequiresOpen': '请先打开原会话完成迁移，再创建分支。',
       'menu.subsessionSummary': '添加带摘要的子会话…',
@@ -351,6 +363,8 @@ window.__ModuleLoader__.load({
 .st-row[data-sub="true"] .st-rowname{color:var(--dsw-alias-label-secondary)}
 .st-dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-label-dimmed,#8b949e);opacity:.45}
 .st-dot-done{background:var(--dsw-alias-state-success-primary,#3fb950);opacity:1}
+.st-dot-wait{background:var(--dsw-alias-state-warning-primary,#e2a03f);opacity:1;animation:st-blink 1.4s ease-in-out infinite}
+@keyframes st-blink{50%{opacity:.3}}
 .st-spin{flex:none;box-sizing:border-box;width:11px;height:11px;margin:0 -2px;border:1.6px solid var(--dsw-alias-border-l1,rgba(128,128,128,.35));border-top-color:var(--dsw-alias-state-business-primary,#4c8dff);border-radius:50%;animation:st-spin .9s linear infinite}
 @keyframes st-spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.st-spin{animation:none;border-top-color:var(--dsw-alias-state-success-primary,#3fb950)}}
@@ -436,7 +450,7 @@ window.__ModuleLoader__.load({
      * With a filter, a session is kept when it matches (then all its sub-sessions stay) or when
      * a descendant matches (then only the matching branch stays).
      */
-    function buildTree({ workspaces, sessions, archived = [], pinned = [], filter = '', links = {}, done = [], priority = false }) {
+    function buildTree({ workspaces, sessions, archived = [], pinned = [], filter = '', links = {}, done = [], waiting = {}, priority = false }) {
       const doneSet = new Set(done)
       const byId = (sessions && sessions.byId) || {}
       const childrenOf = new Map()
@@ -478,6 +492,9 @@ window.__ModuleLoader__.load({
       /** Any finished answer inside this branch (node itself or deeper). */
       const hasDone = (node) => node.done === true || node.children.some(hasDone)
       const countDone = (node) => (node.done ? 1 : 0) + node.children.reduce((sum, child) => sum + countDone(child), 0)
+      /** A request waiting on a human inside this branch (approval, question, plan review). */
+      const hasWaiting = (node) => node.waiting !== '' || node.children.some(hasWaiting)
+      const countWaiting = (node) => (node.waiting !== '' ? 1 : 0) + node.children.reduce((sum, child) => sum + countWaiting(child), 0)
 
       const make = (id, trail, ancestorMatched) => {
         const row = byId[id]
@@ -507,6 +524,10 @@ window.__ModuleLoader__.load({
           activeAt,
           // An answer finished since the session was last opened (edge-detected running → idle).
           done: doneSet.has(id),
+          // A request waiting on a human right now: 'approval', 'question', 'plan-review', …
+          // ('' when nothing here waits — anyWaiting carries a request from deeper inside).
+          waiting: waiting[id] === undefined ? '' : waiting[id],
+          anyWaiting: waiting[id] !== undefined || children.some((child) => child.anyWaiting),
           selected: Boolean(row.retainedBy && row.retainedBy.mainView > 0),
           archived: archivedSet.has(id),
           pinned: pinRank.has(id),
@@ -531,7 +552,7 @@ window.__ModuleLoader__.load({
         // attention; everywhere else, and for the rest of the flyout, branches sort by their
         // BRANCH timestamp — the node's own activity or the freshest activity of any session
         // inside it. A message lands, the store pushes, and the branch moves as one.
-        const rankOf = (node) => (node.anyRunning ? 0 : hasDone(node) ? 1 : 2)
+        const rankOf = (node) => (hasWaiting(node) ? 0 : node.anyRunning ? 1 : hasDone(node) ? 2 : 3)
         top.sort((a, b) =>
           (pinRank.has(a.id) ? pinRank.get(a.id) : Infinity) - (pinRank.has(b.id) ? pinRank.get(b.id) : Infinity)
           || (priority ? rankOf(a) - rankOf(b) : 0)
@@ -550,6 +571,7 @@ window.__ModuleLoader__.load({
           // finished while nobody was looking.
           running: top.concat(archivedNodes).some((node) => node.anyRunning),
           doneCount: top.concat(archivedNodes).reduce((sum, node) => sum + countDone(node), 0),
+          waitingCount: top.concat(archivedNodes).reduce((sum, node) => sum + countWaiting(node), 0),
         })
       }
       return result
@@ -579,15 +601,16 @@ window.__ModuleLoader__.load({
 
     /**
      * Sessions that ask to be seen right now, flattened from the whole tree and tagged with
-     * their workspace: working, finished while nobody watched, or the one open in the main view.
-     * Attention first (working, then finished, then the open one), newest within each group.
+     * their workspace: waiting on a human, working, finished while nobody watched, or the one
+     * open in the main view. Attention first (waiting, then working, then finished, then the
+     * open one), newest within each group.
      */
     function buildActive(tree) {
       const hits = []
       const seen = new Set()
       const walk = (nodes, wsTitle) => {
         for (const node of nodes) {
-          if (!seen.has(node.id) && (node.running || node.done || node.selected)) {
+          if (!seen.has(node.id) && (node.anyWaiting || node.running || node.done || node.selected)) {
             seen.add(node.id)
             hits.push({ ...node, children: [], descendants: 0, wsTitle })
           }
@@ -595,10 +618,24 @@ window.__ModuleLoader__.load({
         }
       }
       for (const ws of tree) { walk(ws.top, ws.title); walk(ws.archived, ws.title) }
-      const rank = (node) => (node.running ? 0 : node.done ? 1 : 2)
+      const rank = (node) => (node.anyWaiting ? 0 : node.running ? 1 : node.done ? 2 : 3)
       hits.sort((a, b) => rank(a) - rank(b) || b.activeAt - a.activeAt)
       return hits
     }
+
+    /** Reads like the other stores, for the (rare) client without the uiSession service. */
+    const EMPTY_STATUS = { getSnapshot: () => new Map(), subscribe: () => () => {} }
+    /** { [sessionId]: kind } for every session whose UI is waiting on the user right now. */
+    const waitingOf = (statuses) => {
+      const out = {}
+      for (const [id, status] of statuses) if (status && status.pendingInteraction) out[id] = status.pendingInteraction.kind || 'attention'
+      return out
+    }
+    /** Why a row glows amber: the open request's kind, or the plain "waits for you" from below. */
+    const waitLabel = (node) => node.waiting === 'approval' ? t('row.waitApproval')
+      : node.waiting === 'question' ? t('row.waitQuestion')
+      : node.waiting === 'plan-review' ? t('row.waitPlan')
+      : t('row.waiting')
 
     /**
      * Candidate new parents for moving `sessionId`: ordinary live sessions, excluding the session
@@ -1643,12 +1680,15 @@ window.__ModuleLoader__.load({
               )
             : h('span', { className: 'st-chev', 'aria-hidden': 'true' }),
           // Spinner while the session (or, when collapsed, something inside it) is working;
-          // a green dot for an answer that finished while you were elsewhere; the plain dot otherwise.
-          node.running || (!open && node.anyRunning)
-            ? h('span', { className: 'st-spin', role: 'img', 'aria-label': t('row.running'), title: t('row.running') })
-            : node.done
-              ? h('span', { className: 'st-dot st-dot-done', role: 'img', 'aria-label': t('row.done'), title: t('row.done') })
-              : h('span', { className: 'st-dot' }),
+          // pulsing amber while it needs YOU (approval, question, plan review) — that outranks
+          // the spinner; a green dot for an answer that finished while you were elsewhere.
+          node.waiting !== '' || (!open && node.anyWaiting)
+            ? h('span', { className: 'st-dot st-dot-wait', role: 'img', 'aria-label': waitLabel(node), title: waitLabel(node) })
+            : node.running || (!open && node.anyRunning)
+              ? h('span', { className: 'st-spin', role: 'img', 'aria-label': t('row.running'), title: t('row.running') })
+              : node.done
+                ? h('span', { className: 'st-dot st-dot-done', role: 'img', 'aria-label': t('row.done'), title: t('row.done') })
+                : h('span', { className: 'st-dot' }),
           h('span', { className: 'st-rowname', title: node.title }, node.title),
           node.top && !node.archived && ctx.pin
             ? h(
@@ -1717,11 +1757,13 @@ window.__ModuleLoader__.load({
           onContextMenu: (event) => { event.preventDefault(); onMenu({ node, depth: 0, x: event.clientX, y: event.clientY }) },
         },
         h('span', { className: 'st-chev', 'aria-hidden': 'true' }),
-        node.running
-          ? h('span', { className: 'st-spin', role: 'img', 'aria-label': t('row.running'), title: t('row.running') })
-          : node.done
-            ? h('span', { className: 'st-dot st-dot-done', role: 'img', 'aria-label': t('row.done'), title: t('row.done') })
-            : h('span', { className: 'st-dot' }),
+        node.waiting !== '' || node.anyWaiting
+          ? h('span', { className: 'st-dot st-dot-wait', role: 'img', 'aria-label': waitLabel(node), title: waitLabel(node) })
+          : node.running
+            ? h('span', { className: 'st-spin', role: 'img', 'aria-label': t('row.running'), title: t('row.running') })
+            : node.done
+              ? h('span', { className: 'st-dot st-dot-done', role: 'img', 'aria-label': t('row.done'), title: t('row.done') })
+              : h('span', { className: 'st-dot' }),
         h('span', { className: 'st-rowname', title: node.title }, node.title),
         h('span', { className: 'st-wstag', title: node.wsTitle }, node.wsTitle),
         node.top && !node.archived && ctx.pin
@@ -1805,9 +1847,10 @@ window.__ModuleLoader__.load({
 
       const doneSet = useSyncExternalStore(doneStore.subscribe, doneStore.get)
       useEffect(() => { doneStore.sync(sessions) }, [sessions])
+      const statuses = useStore(host.status || EMPTY_STATUS)
       const tree = useMemo(
-        () => buildTree({ workspaces, sessions, archived: workspaces.archivedSessionIds, pinned: workspaces.pinnedSessionIds, filter, links, done: [...doneSet] }),
-        [workspaces, sessions, filter, links, doneSet],
+        () => buildTree({ workspaces, sessions, archived: workspaces.archivedSessionIds, pinned: workspaces.pinnedSessionIds, filter, links, done: [...doneSet], waiting: waitingOf(statuses) }),
+        [workspaces, sessions, filter, links, doneSet, statuses],
       )
       const rowCtx = useMemo(() => ({
         open: (node) => ctx.open(node.id),
@@ -1921,7 +1964,7 @@ window.__ModuleLoader__.load({
 
     // ───────────────────────────── the sidebar variant ─────────────────────────────
     /** What the host gives us, filled in by apply(); the sidebar component reads it from here. */
-    const host = { workspaces: null, sessions: null, open: () => {}, openWorkspace: () => {} }
+    const host = { workspaces: null, sessions: null, status: null, open: () => {}, openWorkspace: () => {} }
 
     const iconProps = { width: 15, height: 15, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' }
     const CloseIcon = () => h('svg', iconProps, h('path', { d: 'M4 4l8 8M12 4l-8 8' }))
@@ -1987,10 +2030,11 @@ window.__ModuleLoader__.load({
       const sessions = useStore(host.sessions.list)
       const links = useSyncExternalStore(linkStore.subscribe, linkStore.get)
       const doneSet = useSyncExternalStore(doneStore.subscribe, doneStore.get)
+      const statuses = useStore(host.status || EMPTY_STATUS)
       const [query, setQuery] = useState('')
       const [archOpen, setArchOpen] = useState(false)
       const one = { ...workspaces, items: ((workspaces && workspaces.items) || []).filter((ws) => ws.workspaceId === wsId) }
-      const tree = buildTree({ workspaces: one, sessions, archived: workspaces.archivedSessionIds, pinned: workspaces.pinnedSessionIds, filter: query, links, done: [...doneSet], priority: true })
+      const tree = buildTree({ workspaces: one, sessions, archived: workspaces.archivedSessionIds, pinned: workspaces.pinnedSessionIds, filter: query, links, done: [...doneSet], waiting: waitingOf(statuses), priority: true })
       const ws = tree.length > 0 ? tree[0] : null
       // Opening a session leaves the flyout; everything else keeps it in place.
       const flyCtx = { ...ctx, open: (node) => { onClose(); ctx.open(node) } }
@@ -2042,6 +2086,7 @@ window.__ModuleLoader__.load({
       const sessions = useStore(host.sessions.list)
       const links = useSyncExternalStore(linkStore.subscribe, linkStore.get)
       const now = useNow(60000)
+      const statuses = useStore(host.status || EMPTY_STATUS)
       const [menu, setMenu] = useState(null)
       // The hover flyout: { id, x, y, sticky } of the workspace currently shown, or null.
       const [fly, setFly] = useState(null)
@@ -2064,8 +2109,8 @@ window.__ModuleLoader__.load({
       const doneSet = useSyncExternalStore(doneStore.subscribe, doneStore.get)
       useEffect(() => { doneStore.sync(sessions) }, [sessions])
       const tree = useMemo(
-        () => buildTree({ workspaces, sessions, archived: workspaces.archivedSessionIds, pinned: workspaces.pinnedSessionIds, links, done: [...doneSet] }),
-        [workspaces, sessions, links, doneSet],
+        () => buildTree({ workspaces, sessions, archived: workspaces.archivedSessionIds, pinned: workspaces.pinnedSessionIds, links, done: [...doneSet], waiting: waitingOf(statuses) }),
+        [workspaces, sessions, links, doneSet, statuses],
       )
 
       const archive = useCallback(async (node) => {
@@ -2213,13 +2258,15 @@ window.__ModuleLoader__.load({
                 })
               },
             },
-            // What needs attention inside, visible without opening anything: working beats a
-            // finished answer, and both beat nothing.
-            ws.running
-              ? h('span', { className: 'st-spin', role: 'img', 'aria-label': t('row.running'), title: t('row.running') })
-              : ws.doneCount > 0
-                ? h('span', { className: 'st-dot st-dot-done', role: 'img', 'aria-label': t('row.done'), title: t('row.done') })
-                : null,
+            // What needs attention inside: a request waiting on you (amber) outranks work in
+            // progress, and both outrank a finished answer nobody has opened.
+            ws.waitingCount > 0
+              ? h('span', { className: 'st-dot st-dot-wait', role: 'img', 'aria-label': t('row.waiting'), title: t('row.waiting') })
+              : ws.running
+                ? h('span', { className: 'st-spin', role: 'img', 'aria-label': t('row.running'), title: t('row.running') })
+                : ws.doneCount > 0
+                  ? h('span', { className: 'st-dot st-dot-done', role: 'img', 'aria-label': t('row.done'), title: t('row.done') })
+                  : null,
             h('span', { className: 'st-wsname' }, ws.title),
             h(
               'span',
@@ -2326,6 +2373,10 @@ window.__ModuleLoader__.load({
         const page = { workspaces: ctx.workspaces, sessions: ctx.sessions, open }
         host.workspaces = ctx.workspaces
         host.sessions = ctx.sessions
+        // The client's own per-session UI status store ({ running, pendingInteraction, … } per id) —
+        // the same source the stock sidebar uses for its approval/question badges. Absent → null, and
+        // the rows simply never glow amber.
+        host.status = (ctx.uiSession && ctx.uiSession.sessionStatus) || null
         host.open = open
         host.openWorkspace = (workspaceId) => ctx.uiWorkspace.openWorkspace(workspaceId)
 

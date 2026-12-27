@@ -40,6 +40,11 @@ as a page, with a button to put it back in the sidebar.
   the menu entry does the same). Starred sessions get their own block at the top of the sidebar, from every
   workspace at once, tagged and clickable — important things stay one click away for good. It is the host's own
   pin: the classic list floats them too, and unpinning (star again) removes the row.
+- **Needs you — glowing amber.** When a session waits on *you* (an approval to decide, a question the agent
+  asked, a plan to okay), its row stops quietly spinning and **pulses amber**, with a tooltip naming what blocks.
+  The flat sidebar rows, the flyouts, the page tree — and the workspace rows themselves, so even a closed folder
+  glows when something inside is stuck on you. This is the client's own live session-status source (the same one
+  the stock UI reads: approval / question / plan-review), wired in once and self-clearing the moment you answer.
 - **Happening now** follows right under the pins whenever anything asks to be seen: sessions working, answers finished unseen,
   and the session open in the main view — from every workspace at once, tagged with where they live. They leave
   the list on their own when the work is watched, done or opened.
@@ -233,7 +238,8 @@ where noted.
 
 | Check | Result |
 |---|---|
-| Unit tests (`npm test`) — file logic for delete, for the sub-session link file (record / move / detach / prune) and for knowledge digests (caps, clipping, path safety), HTTP rules (link, move and knowledge routes), ghost hiding and startup sweep, tree building with plugin links (nesting, cycle refusal, re-parent guard, filter, move candidates, branch-timestamp order, flyout priority order, workspace status aggregates, the happening-now and pinned lists, done marks via the running→idle store), briefing text, rename/sub-session/move wiring, fork failure mapping, the shipped-menu entries (shown on live rows only, detach only when linked, toast on failure, tree-switch entry in classic mode), workspace add/rename/remove (trimmed input, host calls, error stays in the dialog), string tables (same keys and `{placeholders}` in en / de / zh, no missing or dead key), no BOM or double-encoded text, standalone package rules, host entry as DSH loads it (5 routes + sweep, incl. an empty home), headless sidebar rendering (empty DSH, loading, workspace rows and their status marks, the hover panel: full nesting open, search field, click-through closes, finished-unseen dot; the happening-now rows, the star on every row and the pinned block; rail) | 141 / 141 pass |
+| Unit tests (`npm test`) — file logic for delete, for the sub-session link file (record / move / detach / prune) and for knowledge digests (caps, clipping, path safety), HTTP rules (link, move and knowledge routes), ghost hiding and startup sweep, tree building with plugin links (nesting, cycle refusal, re-parent guard, filter, move candidates, branch-timestamp order, flyout priority order, workspace status aggregates, the happening-now and pinned lists, the amber attention glow from the client's
+session-status store, done marks via the running→idle store), briefing text, rename/sub-session/move wiring, fork failure mapping, the shipped-menu entries (shown on live rows only, detach only when linked, toast on failure, tree-switch entry in classic mode), workspace add/rename/remove (trimmed input, host calls, error stays in the dialog), string tables (same keys and `{placeholders}` in en / de / zh, no missing or dead key), no BOM or double-encoded text, standalone package rules, host entry as DSH loads it (5 routes + sweep, incl. an empty home), headless sidebar rendering (empty DSH, loading, workspace rows and their status marks, the hover panel: full nesting open, search field, click-through closes, finished-unseen dot; the happening-now rows, the star on every row, the pinned block and the amber glow; rail) | 144 / 144 pass |
 | The packed tarball, extracted into an empty folder with no `node_modules` above it: modules import, `doctor` passes on an empty and on a missing DSH home, plan / delete / sweep behave on an empty home, the first session can be deleted once it exists | yes |
 | Spinner while a session works, plain dot when it is done (watched live: spinner for ~5 s, then the dot) | yes |
 | **Sidebar tree** replaces the shipped list (all 3 workspaces, counts, nesting, time labels, 0 console errors) | yes |
@@ -267,7 +273,8 @@ Archive, Copy Session ID in every menu), the 0.6.0 classic-list menu entries, th
 (add / rename / remove in the tree, *Show session tree in the sidebar* in the classic menu), the 0.8.0 hover
 sidebar (workspace rows with status marks, flyout panel with search, full nesting and working-first order) and the
 0.9.0 *Happening now* list (working / finished-unseen / open-in-view sessions surfaced on the sidebar itself) and
-the 0.10.0 star (hover-to-pin on every row, *Pinned sessions* block on the sidebar) are
+the 0.10.0 star (hover-to-pin on every row, *Pinned sessions* block on the sidebar) and the 0.11.0 amber glow
+(approval / question / plan-review waiting on you, from the client's own session-status store) are
 unit-tested and await their first real-GUI click the same way. Hover timing, panel placement and the pointer travel
 from row into panel are the kind of thing only a live mouse can judge — expect to give that a spin.
 What could not be verified here:

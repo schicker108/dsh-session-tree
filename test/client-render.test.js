@@ -83,7 +83,12 @@ before(async () => {
 })
 
 const pins = [] // host.workspaces.pin/unpinSession calls, recorded for the star tests
-const show = ({ workspaces, sessions, wide = true }) => {
+const show = ({ workspaces, sessions, waiting = {}, wide = true }) => {
+  // The client's session-status store, as an iterable of [id, { pendingInteraction }] pairs.
+  host.status = {
+    getSnapshot: () => Object.entries(waiting).map(([id, kind]) => [id, { pendingInteraction: { kind } }]),
+    subscribe: () => () => {},
+  }
   host.workspaces = {
     list: store({ items: workspaces.items, archivedSessionIds: workspaces.archivedSessionIds ?? [], pinnedSessionIds: workspaces.pinnedSessionIds ?? [], phase: workspaces.phase ?? 'ready', state: 'idle', error: null }),
     archiveSession: async () => {},
@@ -180,6 +185,20 @@ describe('the sidebar on a brand-new DSH', () => {
     assert.equal(star.props['aria-label'], 'menu.pin')
     star.props.onClick({ stopPropagation: () => {} })
     assert.deepEqual(pins, [['flystar', 'session-a']], 'clicking the row star pins the session')
+  })
+
+  it('sessions that need you glow amber - in the now list, on the workspace and inside the flyout', () => {
+    const out = show({
+      workspaces: { items: [workspace('w1', 'first', ['wait-1', 'wait-2'])] },
+      sessions: { byId: { 'wait-1': row('wait-1'), 'wait-2': row('wait-2', { running: true }) } },
+      waiting: { 'wait-1': 'approval', 'wait-2': 'question' },
+    })
+    const waits = find(out, (n) => n.props.className === 'st-dot st-dot-wait')
+    assert.equal(waits.length, 3, 'two flat rows plus the workspace row')
+    assert.deepEqual(waits.map((n) => n.props.title), ['row.waitApproval', 'row.waitQuestion', 'row.waiting'])
+    assert.equal(find(out, (n) => n.props.className === 'st-spin').length, 0, 'needing you outranks working')
+    const fly = showFly('w1', 'first')
+    assert.equal(find(fly, (n) => n.props.className === 'st-dot st-dot-wait').length, 2, 'glowing rows in the flyout too')
   })
 
   it('the flyout opens the whole nesting and marks busy work; the sidebar row mirrors the status', () => {

@@ -375,6 +375,34 @@ describe('the pinned list (the starred ones, on the sidebar itself)', () => {
   })
 })
 
+describe('the attention glow (requests waiting on you)', () => {
+  it('carries the kind onto rows, counts requests per workspace and lifts waiting branches first', () => {
+    const tree = buildTree({ ...world(), waiting: { 'session-b': 'approval', 'kid-2': 'question' } })
+    assert.equal(tree.find((w) => w.id === 'w1').waitingCount, 2, 'one top-level request and one nested one')
+    assert.equal(tree.find((w) => w.id === 'w2').waitingCount, 0, 'a workspace without requests stays quiet')
+    const byId = {}
+    const collect = (nodes) => { for (const n of nodes) { byId[n.id] = n; collect(n.children) } }
+    collect(tree[0].top)
+    assert.equal(byId['session-b'].waiting, 'approval')
+    assert.equal(byId['session-a'].waiting, '', 'the parent itself is not what waits')
+    assert.equal(byId['session-a'].anyWaiting, true, 'but its branch carries the nested request')
+    const order = buildTree({ ...world(), waiting: { 'session-b': 'approval' }, priority: true })[0].top.map((n) => n.id)
+    assert.deepEqual(order, ['session-b', 'session-a'], 'an open approval overtakes even the busier branch')
+  })
+
+  it('surfaces waiting sessions in the happening-now list, ahead of everything else', () => {
+    assert.deepEqual(
+      buildActive(buildTree({ ...world(), waiting: { 'session-b': 'approval' } })).map((n) => n.id),
+      ['session-b'],
+    )
+    assert.deepEqual(
+      buildActive(buildTree({ ...world(), waiting: { 'kid-2': 'question' } })).map((n) => n.id),
+      ['session-a', 'kid-2'],
+      'a nested request carries its branch up too, and the row itself besides',
+    )
+  })
+})
+
 describe('fork message', () => {
   it('shows the migration hint when the host refuses an unopened source', () => {
     // The test sandbox's t() echoes the key, which proves WHICH branch answered.
