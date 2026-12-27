@@ -363,11 +363,12 @@ window.__ModuleLoader__.load({
 .st-row[data-sub="true"] .st-rowname{color:var(--dsw-alias-label-secondary)}
 .st-dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-label-dimmed,#8b949e);opacity:.45}
 .st-dot-done{background:var(--dsw-alias-state-success-primary,#3fb950);opacity:1}
-.st-dot-wait{background:var(--dsw-alias-state-warning-primary,#e2a03f);opacity:1;animation:st-blink 1.4s ease-in-out infinite}
+.st-wait{flex:none;box-sizing:border-box;display:inline-flex;align-items:center;color:#221a05;background:var(--dsw-alias-state-warning-primary,#e2a03f);border-radius:3px;font-size:11px;font-weight:700;line-height:14px;padding:0 3px;animation:st-blink 1.1s ease-in-out infinite}
+.st-wait-arrow{width:0;height:0;border-top:7px solid transparent;border-bottom:7px solid transparent;border-left:5px solid var(--dsw-alias-state-warning-primary,#e2a03f)}
 @keyframes st-blink{50%{opacity:.3}}
 .st-spin{flex:none;box-sizing:border-box;width:11px;height:11px;margin:0 -2px;border:1.6px solid var(--dsw-alias-border-l1,rgba(128,128,128,.35));border-top-color:var(--dsw-alias-state-business-primary,#4c8dff);border-radius:50%;animation:st-spin .9s linear infinite}
 @keyframes st-spin{to{transform:rotate(360deg)}}
-@media (prefers-reduced-motion:reduce){.st-spin{animation:none;border-top-color:var(--dsw-alias-state-success-primary,#3fb950)}}
+@media (prefers-reduced-motion:reduce){.st-spin{animation:none;border-top-color:var(--dsw-alias-state-success-primary,#3fb950)}.st-wait{animation:none}}
 .st-badge{flex:none;padding:0 6px;border-radius:999px;font-size:11px;line-height:17px;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-module-platform)}
 .st-pin{flex:none;font-size:11px;color:var(--dsw-alias-label-tertiary)}
 .st-iconbtn{flex:none;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:none;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer;opacity:0}
@@ -636,6 +637,11 @@ window.__ModuleLoader__.load({
       : node.waiting === 'question' ? t('row.waitQuestion')
       : node.waiting === 'plan-review' ? t('row.waitPlan')
       : t('row.waiting')
+    // The attention marker: a blinking "!" badge with an arrowhead pointing at the session itself.
+    const waitBadge = (label) => h('span', { className: 'st-wait', role: 'img', 'aria-label': label, title: label },
+      '!',
+      h('i', { className: 'st-wait-arrow', 'aria-hidden': 'true' }),
+    )
 
     /**
      * Candidate new parents for moving `sessionId`: ordinary live sessions, excluding the session
@@ -1683,7 +1689,7 @@ window.__ModuleLoader__.load({
           // pulsing amber while it needs YOU (approval, question, plan review) — that outranks
           // the spinner; a green dot for an answer that finished while you were elsewhere.
           node.waiting !== '' || (!open && node.anyWaiting)
-            ? h('span', { className: 'st-dot st-dot-wait', role: 'img', 'aria-label': waitLabel(node), title: waitLabel(node) })
+            ? waitBadge(waitLabel(node))
             : node.running || (!open && node.anyRunning)
               ? h('span', { className: 'st-spin', role: 'img', 'aria-label': t('row.running'), title: t('row.running') })
               : node.done
@@ -1758,7 +1764,7 @@ window.__ModuleLoader__.load({
         },
         h('span', { className: 'st-chev', 'aria-hidden': 'true' }),
         node.waiting !== '' || node.anyWaiting
-          ? h('span', { className: 'st-dot st-dot-wait', role: 'img', 'aria-label': waitLabel(node), title: waitLabel(node) })
+          ? waitBadge(waitLabel(node))
           : node.running
             ? h('span', { className: 'st-spin', role: 'img', 'aria-label': t('row.running'), title: t('row.running') })
             : node.done
@@ -2261,7 +2267,7 @@ window.__ModuleLoader__.load({
             // What needs attention inside: a request waiting on you (amber) outranks work in
             // progress, and both outrank a finished answer nobody has opened.
             ws.waitingCount > 0
-              ? h('span', { className: 'st-dot st-dot-wait', role: 'img', 'aria-label': t('row.waiting'), title: t('row.waiting') })
+              ? waitBadge(t('row.waiting'))
               : ws.running
                 ? h('span', { className: 'st-spin', role: 'img', 'aria-label': t('row.running'), title: t('row.running') })
                 : ws.doneCount > 0
@@ -2337,7 +2343,10 @@ window.__ModuleLoader__.load({
 
     // ───────────────────────────── registration ─────────────────────────────
     return {
-      inject: ['slots', 'locale', 'sessions', 'workspaces', 'uiWorkspace'],
+      // uiSession is the client's own per-session UI status service (pendingInteraction etc.) —
+      // reading a Context property that is not in this list THROWS (cordis reflect.ts), so it
+      // must be declared here, not just guarded at the read.
+      inject: ['slots', 'locale', 'sessions', 'workspaces', 'uiWorkspace', 'uiSession'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, { zh, en, de }), 'session-tree: dictionaries')
         t = ctx.locale.bind(NS)
@@ -2374,9 +2383,14 @@ window.__ModuleLoader__.load({
         host.workspaces = ctx.workspaces
         host.sessions = ctx.sessions
         // The client's own per-session UI status store ({ running, pendingInteraction, … } per id) —
-        // the same source the stock sidebar uses for its approval/question badges. Absent → null, and
-        // the rows simply never glow amber.
-        host.status = (ctx.uiSession && ctx.uiSession.sessionStatus) || null
+        // the same source the stock sidebar uses for its approval/question badges. The read is
+        // wrapped because a context property that cannot be served THROWS here (v0.11.0 crashed
+        // the whole sidebar exactly this way); absent → null, and rows simply never glow amber.
+        try {
+          host.status = (ctx.uiSession && ctx.uiSession.sessionStatus) || null
+        } catch {
+          host.status = null
+        }
         host.open = open
         host.openWorkspace = (workspaceId) => ctx.uiWorkspace.openWorkspace(workspaceId)
 

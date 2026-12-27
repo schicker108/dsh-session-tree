@@ -62,10 +62,12 @@ describe('standalone package', () => {
     assert.deepEqual(required, ['react', 'react-dom'])
   })
 
-  it('client.inject names only the packages that own the slots it registers into', () => {
+  it('client.inject names only the packages the bundle actually depends on (slots + injected services)', () => {
     const inject = pkg.dsh.client.inject
     assert.ok(Array.isArray(inject) && inject.length > 0)
-    for (const name of inject) assert.match(name, /^@deepseek-ai\/dsh-client-ui-(sidebar|workspace)$/)
+    // sidebar/workspace own the slots we register into; ui-session owns the uiSession service
+    // the client definition injects for the attention glow (reading it un-injected THROWS).
+    for (const name of inject) assert.match(name, /^@deepseek-ai\/dsh-client-ui-(sidebar|workspace|session)$/)
   })
 
   it('every locale carries a title and description, and the declared detail document exists', async () => {

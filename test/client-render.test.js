@@ -53,6 +53,7 @@ let modeStore
 let WorkspaceDialog
 let WorkspaceFlyout
 let doneStore
+let bundleDef
 
 before(async () => {
   const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
@@ -80,6 +81,7 @@ before(async () => {
   WorkspaceDialog = mod.__test.WorkspaceDialog
   WorkspaceFlyout = mod.__test.WorkspaceFlyout
   doneStore = mod.__test.doneStore
+  bundleDef = mod // { inject, apply, __test } — the bundle definition the factory returned
 })
 
 const pins = [] // host.workspaces.pin/unpinSession calls, recorded for the star tests
@@ -193,12 +195,14 @@ describe('the sidebar on a brand-new DSH', () => {
       sessions: { byId: { 'wait-1': row('wait-1'), 'wait-2': row('wait-2', { running: true }) } },
       waiting: { 'wait-1': 'approval', 'wait-2': 'question' },
     })
-    const waits = find(out, (n) => n.props.className === 'st-dot st-dot-wait')
+    const waits = find(out, (n) => n.props.className === 'st-wait')
     assert.equal(waits.length, 3, 'two flat rows plus the workspace row')
     assert.deepEqual(waits.map((n) => n.props.title), ['row.waitApproval', 'row.waitQuestion', 'row.waiting'])
+    assert.deepEqual(waits.map((n) => n.props.children[0]), ['!', '!', '!'], 'every marker spells a blinking !')
+    assert.ok(waits.every((n) => n.props.children[1].props.className === 'st-wait-arrow'), 'with an arrowhead pointing at the row')
     assert.equal(find(out, (n) => n.props.className === 'st-spin').length, 0, 'needing you outranks working')
     const fly = showFly('w1', 'first')
-    assert.equal(find(fly, (n) => n.props.className === 'st-dot st-dot-wait').length, 2, 'glowing rows in the flyout too')
+    assert.equal(find(fly, (n) => n.props.className === 'st-wait').length, 2, 'glowing rows in the flyout too')
   })
 
   it('the flyout opens the whole nesting and marks busy work; the sidebar row mirrors the status', () => {
@@ -390,5 +394,36 @@ describe('the hover flyout', () => {
     const dots = find(head, (n) => typeof n.props.className === 'string' && n.props.className.includes('st-dot-done'))
     assert.equal(dots.length, 1, 'finished work reported on the workspace row')
     assert.equal(find(head, (n) => n.props.className === 'st-spin').length, 0)
+  })
+})
+
+describe('the bundle registration (apply)', () => {
+  const baseCtx = () => ({
+    effect: () => {}, // run no effects: style tags and the links fetch are not this test's concern
+    locale: { register: () => {}, bind: () => (key) => key },
+    sessions: { list: store({ ids: [], byId: {}, phase: 'ready', projectionsBySession: {} }) },
+    workspaces: { list: store({ items: [], archivedSessionIds: [], pinnedSessionIds: [], phase: 'ready', state: 'idle', error: null }) },
+    uiWorkspace: { openSession: () => {}, openWorkspace: () => {} },
+    slots: { inject: () => {}, register: () => () => {} },
+  })
+
+  it('declares uiSession in inject — reading a service the context was not told to provide THROWS (v0.11.0 took the whole sidebar down this way)', () => {
+    assert.ok(bundleDef.inject.includes('uiSession'))
+  })
+
+  it('a context that cannot serve uiSession still gets a working tree, just without the glow', () => {
+    const ctx = baseCtx()
+    Object.defineProperty(ctx, 'uiSession', { get() { throw new Error('cannot get property "uiSession" without inject') } })
+    assert.doesNotThrow(() => bundleDef.apply(ctx))
+    assert.equal(host.status, null)
+  })
+
+  it('a served uiSession becomes the status store the rows glow from', () => {
+    const ctx = baseCtx()
+    const status = { getSnapshot: () => new Map(), subscribe: () => () => {} }
+    ctx.uiSession = { sessionStatus: status }
+    bundleDef.apply(ctx)
+    assert.equal(host.status, status)
+    host.status = null // leave the stubbed stores of the render tests alone again
   })
 })
